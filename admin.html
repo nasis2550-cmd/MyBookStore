@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ผู้ดูแล — ร้านหนังสือนนทบุรี</title>
+  <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <!-- Google Maps API for geocoding; falls back to OSM if unavailable -->
+  <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBGf_fqp0K88MfZ51RNeGBrqFUWLJ5VJHM" defer></script>
+</head>
+<body class="bookstore" style="padding:20px">
+  <header>
+    <h2>จัดการร้านหนังสือ</h2>
+    <div class="muted">เพิ่ม/แก้ไข/ลบร้าน โดยบันทึกลงไฟล์ `data/bookstores.json`</div>
+    <div style="margin-top:10px">
+      <button class="btn" onclick="location.href='home.html'">← กลับหน้าแรก</button>
+    </div>
+  </header>
+
+  <section style="margin-top:16px">
+    <div class="paper-bg" style="padding:16px;border-radius:10px">
+      <h3 style="margin-top:0">เพิ่มร้านใหม่</h3>
+      <form id="createForm" onsubmit="return false" style="display:grid;grid-template-columns:repeat(2, minmax(240px, 1fr));gap:10px">
+        <input placeholder="ชื่อร้าน*" id="f_name">
+        <input placeholder="ประเภทหนังสือ* เช่น นิยาย, การศึกษา" id="f_books">
+        <input placeholder="พิกัด lat" id="f_lat" type="number" step="any">
+        <input placeholder="พิกัด lng" id="f_lng" type="number" step="any">
+        <input placeholder="เบอร์โทร" id="f_phone">
+      </form>
+      <div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap">
+        <button class="btn" onclick="Admin.autoGeocode()" type="button">📍 ดึงพิกัดอัตโนมัติ</button>
+        <button class="btn" onclick="Admin.useMyLocation()" type="button">📌 ใช้ตำแหน่งฉัน</button>
+        <button class="btn" onclick="Admin.create()">➕ เพิ่มร้าน</button>
+      </div>
+    </div>
+  </section>
+
+  <section style="margin-top:20px">
+    <h3>ร้านทั้งหมด</h3>
+    <div id="storesTable" class="paper-bg" style="padding:12px;border-radius:10px"></div>
+  </section>
+
+  <section style="margin-top:20px">
+    <h3>บันทึกอินพุต/คอมเม้นต์</h3>
+    <div id="inputsBox" class="paper-bg" style="padding:12px;border-radius:10px"></div>
+  </section>
+
+  <script src="admin.js" defer></script>
+</body>
+</html>

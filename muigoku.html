@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>อ่านด้วยกัน - ร้านหนังสือ</title>
+    <style>
+        * {margin: 0; padding: 0; box-sizing: border-box;}
+        body {font-family: 'Prompt', sans-serif; background-color: #fff;}
+
+        header {
+            background-color: #e89e2c;
+            padding: 10px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        header .logo {font-size: 24px; font-weight: bold; color: #fff;}
+
+        nav ul {list-style: none; display: flex; gap: 20px;}
+        nav ul li a {color: #fff; text-decoration: none; font-weight: bold;}
+        nav ul li a:hover {text-decoration: underline;}
+
+        .main-section {text-align: center; padding: 40px 20px;}
+        .main-section h1 {font-size: 36px; margin-bottom: 20px;}
+        .main-section h1 span {color: #e89e2c;}
+
+        .search-bar {
+            margin: 20px auto;
+            width: 90%;
+            max-width: 500px;
+            position: relative;
+        }
+
+        .search-bar input {
+            width: 100%;
+            padding: 10px 40px 10px 15px;
+            font-size: 16px;
+            border: 1px solid #ccc;
+            border-radius: 25px;
+        }
+
+        .search-bar button {
+            position: absolute;
+            right: 5px;
+            top: 50%;
+            transform: translateY(-50%);
+            background-color: #e89e2c;
+            border: none;
+            padding: 8px 12px;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        .slider {
+            position: relative;
+            width: 512px;
+            height: 512px;
+            margin: 40px auto;
+            overflow: hidden;
+            border-radius: 10px;
+        }
+
+        .slides {
+            display: flex;
+            width: max-content;
+            transition: transform 0.8s ease;
+        }
+
+        .slides img {
+            width: 512px;
+            height: 512px;
+            object-fit: cover;
+            border-radius: 10px;
+            flex-shrink: 0;
+        }
+
+        .arrow {
+            position: absolute;
+            top: 50%;
+            transform: translateY(-50%);
+            background-color: rgba(255,255,255,0.7);
+            border: none;
+            padding: 10px;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+
+        .arrow-left { left: 10px; }
+        .arrow-right { right: 10px; }
+
+        .bookstore-section {
+            padding: 40px 20px;
+            background-color: #fdf6ec;
+        }
+
+        .bookstore-section h2 {
+            text-align: center;
+            color: #e89e2c;
+            font-size: 32px;
+            margin-bottom: 30px;
+        }
+
+        .store-card {
+            background-color: #fff;
+            max-width: 800px;
+            margin: 0 auto 20px auto;
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 3px 8px rgba(0,0,0,0.1);
+            line-height: 1.6;
+        }
+
+        .store-card h3 {color: #e89e2c; margin-bottom: 10px;}
+        .store-card p {margin-left: 10px;}
+
+        footer {
+            background-color: #e89e2c;
+            color: #fff;
+            text-align: center;
+            padding: 15px;
+            margin-top: 40px;
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <div class="logo">อ่านด้วยกัน</div>
+    <nav>
+        <ul>
+            <li><a href="#">หน้าแรก</a></li>
+            <li><a href="#" id="navBookstores">ข้อมูลร้านหนังสือ</a></li>
+            <li><a href="#">หนังสือแนะนำ</a></li>
+            <li><a href="#">โปรโมชั่น</a></li>
+            <li><a href="#">ติดต่อเรา</a></li>
+        </ul>
+    </nav>
+</header>
+<script>
+    document.getElementById("navBookstores").addEventListener("click", (e) => {
+        e.preventDefault(); // ป้องกันการกระโดดไปบนหน้า
+        const section = document.getElementById("bookstoreSection");
+        section.style.display = "block"; // แสดง section
+        window.scrollTo({ top: section.offsetTop, behavior: "smooth" }); // เลื่อนลงอย่างนุ่มนวล
+    });
+</script>
+
+<div class="main-section">
+    <h1>อยาก <span>อ่านเล่มไหน?</span></h1>
+    <div class="search-bar">
+        <input type="text" placeholder="ค้นหาหนังสือหรือร้านหนังสือ">
+        <button>🔍</button>
+    </div>
+    <button id="nearestStoreBtn" style="margin-top: 15px; padding: 10px 20px; border:none; background-color:#e89e2c; color:#fff; border-radius:8px; cursor:pointer;">
+        ร้านที่ใกล้ที่สุด
+    </button>
+
+    <!-- เพิ่ม div สำหรับแสดงผลร้านที่ใกล้ที่สุด -->
+    <div id="nearestStoreInfo" style="margin-top:20px; padding:15px; background-color:#fff2e0; border-radius:8px; max-width:500px; margin-left:auto; margin-right:auto; display:none;">
+    </div>
+</div>
+
+<script>
+    
+    const bookstores = [
+        {name: "SE-ED Book Store - Central Westgate", img: "se-ed.jpg", lat: 13.8885, lng: 100.4005, address:"VCH6+476 ตำบล เสาธงหิน อำเภอบางใหญ่ นนทบุรี 11110", time:"10:00-22:00", phone:"02 194 2776"},
+        {name: "ร้านนนทบุรีบิ๊กบุ๊ค", img: "ร้านนนทบุรีบิ๊กบุ๊ค.webp", lat: 13.9056, lng: 100.4321, address:"21 หมู่ 5 ซอยเทศบาล 7 ถ. บางกรวย - ไทรน้อย ตำบลโสนลอย อำเภอบางบัวทอง นนทบุรี 11110", time:"09:00-17:00", phone:"02 920 2416"},
+        {name: "นายอินทร์ สาขา The Mall งามวงศ์วาน", img: "นายอิน.jpg", lat: 13.8477, lng: 100.5670, address:"ชั้น 4, แผนกเครื่องเขียน, เลขที่ 30/39 ถนน งามวงศ์วาน ตำบลบางเขน อำเภอเมืองนนทบุรี 11000", time:"10:30-22:00", phone:"02 023 7955"},
+        {name: "นายอินทร์ สาขา ปตท.ราชพฤกษ์ 4", img: "นายอินทร์ สาขา ปตท.ราชพฤกษ์ 4.jpg", lat: 13.8765, lng: 100.5032, address:"ปตท. ราชพฤกษ์ เลขที่ 97/5 หมู่ที่ 1 ตำบล ท่าอิฐ อำเภอปากเกร็ด นนทบุรี 11120", time:"09:00-19:00", phone:"02 195 2145"},
+        {name: "ร้าน หนอนหนังสือ ติวานนท์", img: "ร้าน หนอนหนังสือ ติวานนท์.jpg", lat: 13.8590, lng: 100.5180, address:"57 14/1 ถ. ติวานนท์ อำเภอเมืองนนทบุรี 11000", time:"09:00-17:00", phone:"084 731 3157"},
+        {name: "ซีเอ็ดบุ๊คเซ็นเตอร์ @ เดอะมอลล์ งามวงศ์วาน (ชั้น 3)", img: "ซีเอ็ดบุ๊คเซ็นเตอร์ @ เดอะมอลล์ งามวงศ์วาน (ชั้น 3).jpg", lat: 13.8470, lng: 100.5675, address:"30/39-50 ถนน งามวงศ์วาน ตำบลบางเขน อำเภอเมืองนนทบุรี 11000", time:"10:00-22:00", phone:"02 030 2590"}
+    ];
+
+    function getDistance(lat1, lng1, lat2, lng2) {
+        function toRad(x) { return x * Math.PI / 180; }
+        const R = 6371;
+        const dLat = toRad(lat2-lat1);
+        const dLng = toRad(lng2-lng1);
+        const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                  Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+                  Math.sin(dLng/2) * Math.sin(dLng/2);
+        const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+        return R * c;
+    }
+
+    document.getElementById("nearestStoreBtn").addEventListener("click", () => {
+        if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(position => {
+                const userLat = position.coords.latitude;
+                const userLng = position.coords.longitude;
+
+                let nearest = bookstores[0];
+                let minDistance = getDistance(userLat, userLng, nearest.lat, nearest.lng);
+
+                bookstores.forEach(store => {
+                    const dist = getDistance(userLat, userLng, store.lat, store.lng);
+                    if (dist < minDistance) {
+                        nearest = store;
+                        minDistance = dist;
+                    }
+                });
+
+                const infoDiv = document.getElementById("nearestStoreInfo");
+                infoDiv.style.display = "block";
+                infoDiv.innerHTML = `
+                    <h3>ร้านใกล้ที่สุด: ${nearest.name}</h3>
+                    <img src="${nearest.img}" alt="${nearest.name}" style="width:100%; max-width:300px; margin:10px 0; border-radius:8px;">
+                    <p><b>ที่อยู่:</b> ${nearest.address}</p>
+                    <p><b>เวลาทำการ:</b> ${nearest.time}</p>
+                    <p><b>โทรศัพท์:</b> ${nearest.phone}</p>
+                    <p><b>ระยะทาง:</b> ${minDistance.toFixed(2)} กม.</p>
+                `;
+            }, error => {
+                alert("ไม่สามารถเข้าถึงตำแหน่งของคุณได้: " + error.message);
+            });
+        } else {
+            alert("อุปกรณ์ของคุณไม่รองรับการเข้าถึงตำแหน่ง");
+        }
+    });
+    
+</script>
+
+<div class="slider">
+    <button class="arrow arrow-left">&#10094;</button>
+    <div class="slides">
+        <img src="B2S.png" alt="ร้านหนังสือบรรยากาศดี">
+        <img src="นายอิน.jpg" alt="มุมอ่านหนังสือสวยๆ">
+        <img src="se-ed.jpg" alt="ชั้นหนังสือเรียงราย">
+        <img src="B2S.png" alt="วนกลับไปภาพแรก">
+    </div>
+    <button class="arrow arrow-right">&#10095;</button>
+</div>
+
+<section class="bookstore-section" id="bookstoreSection" style="display:none;">
+    <h2>ข้อมูลร้านหนังสือในนนทบุรี</h2>
+
+    <div class="store-card"><h3>  SE-ED Book Store - Central Westgate</h3>
+        <p><b>ตั้งอยู่ใน:</b> เซ็นทรัล เวสต์เกต</p>
+        <p><b>ที่อยู่:</b> VCH6+476 ตำบล เสาธงหิน อำเภอบางใหญ่ นนทบุรี 11110</p>
+        <p><b>เวลาทำการ:</b> 10:00-22:00</p>
+        <p><b>โทรศัพท์:</b> 02 194 2776</p>
+    </div>
+
+    <div class="store-card"><h3> ร้านนนทบุรีบิ๊กบุ๊ค</h3>
+        <p><b>ที่อยู่:</b> 21 หมู่ 5 ซอยเทศบาล 7 ถ. บางกรวย - ไทรน้อย ตำบลโสนลอย อำเภอบางบัวทอง นนทบุรี 11110</p>
+        <p><b>เวลาทำการ:</b> 09:00-17:00 (หยุดวันเสาร์-อาทิตย์)</p>
+        <p><b>โทรศัพท์:</b> 02 920 2416</p>
+    </div>
+
+    <div class="store-card"><h3> นายอินทร์ สาขา The Mall งามวงศ์วาน ชั้น 4</h3>
+        <p><b>ตั้งอยู่ใน:</b> เดอะมอลล์ไลฟ์สโตร์ งามวงศ์วาน</p>
+        <p><b>ที่อยู่:</b> ชั้น 4, แผนกเครื่องเขียน, เลขที่ 30/39 ถนน งามวงศ์วาน ตำบลบางเขน อำเภอเมืองนนทบุรี 11000</p>
+        <p><b>เวลาทำการ:</b> 10:30-22:00</p>
+        <p><b>โทรศัพท์:</b> 02 023 7955</p>
+    </div>
+
+    <div class="store-card"><h3> นายอินทร์ สาขา ปตท.ราชพฤกษ์ 4</h3>
+        <p><b>ที่อยู่:</b> ปตท. ราชพฤกษ์ เลขที่ 97/5 หมู่ที่ 1 ตำบล ท่าอิฐ อำเภอปากเกร็ด นนทบุรี 11120</p>
+        <p><b>เวลาทำการ:</b> 09:00-19:00</p>
+        <p><b>โทรศัพท์:</b> 02 195 2145</p>
+    </div>
+
+    <div class="store-card"><h3> ร้าน หนอนหนังสือ ติวานนท์</h3>
+        <p><b>ที่อยู่:</b> 57 14/1 ถ. ติวานนท์ อำเภอเมืองนนทบุรี 11000</p>
+        <p><b>เวลาทำการ:</b> 09:00-17:00</p>
+        <p><b>โทรศัพท์:</b> 084 731 3157</p>
+    </div>
+
+    <div class="store-card"><h3> ซีเอ็ดบุ๊คเซ็นเตอร์ @ เดอะมอลล์ งามวงศ์วาน (ชั้น 3)</h3>
+        <p><b>ตั้งอยู่ใน:</b> เดอะมอลล์ไลฟ์สโตร์ งามวงศ์วาน</p>
+        <p><b>ที่อยู่:</b> 30/39-50 ถนน งามวงศ์วาน ตำบลบางเขน อำเภอเมืองนนทบุรี 11000</p>
+        <p><b>เวลาทำการ:</b> 10:00-22:00</p>
+        <p><b>โทรศัพท์:</b> 02 030 2590</p>
+    </div>
+
+    <div class="store-card"><h3> นายอินทร์ สาขา เอสพรานาด รัตนาธิเบศร์</h3>
+        <p><b>ตั้งอยู่ใน:</b> เอสพลานาด ซีนีเพล็กซ์ งามวงศ์วาน-แคราย</p>
+        <p><b>ที่อยู่:</b> Esplanade Ngamwongwan หมู่ที่ 8 ห้อง L3-06 เมืองนนทบุรี</p>
+        <p><b>เวลาทำการ:</b> 10:30-20:00</p>
+        <p><b>โทรศัพท์:</b> 02 591 2235</p>
+    </div>
+
+    <div class="store-card"><h3> นิยายรัก</h3>
+        <p><b>ที่อยู่:</b> 33 ซอย ติวานนท์ 18 ตำบลตลาดขวัญ เมืองนนทบุรี</p>
+        <p><b>เวลาทำการ:</b> 09:00-19:00</p>
+        <p><b>โทรศัพท์:</b> 089 050 5713</p>
+    </div>
+
+    <div class="store-card"><h3> นายอินทร์ สาขาเซ็นทรัล แจ้งวัฒนะ ชั้น G</h3>
+        <p><b>ตั้งอยู่ใน:</b> เซ็นทรัล แจ้งวัฒนะ</p>
+        <p><b>ที่อยู่:</b> 99/9 หมู่ที่ 2 ชั้น G ถ. แจ้งวัฒนะ อำเภอปากเกร็ด</p>
+        <p><b>เวลาทำการ:</b> 10:00-21:00</p>
+        <p><b>โทรศัพท์:</b> 02 101 0650</p>
+    </div>
+
+    <div class="store-card"><h3> บีทูเอส สาขาเซ็นทรัลรัตนาธิเบศร์</h3>
+        <p><b>ตั้งอยู่ใน:</b> เซ็นทรัลนอร์ธวิลล์</p>
+        <p><b>ที่อยู่:</b> 562 หมู่8 ถนน รัตนาธิเบศร์ ตำบลบางกระสอ เมืองนนทบุรี</p>
+        <p><b>เวลาทำการ:</b> 10:00-21:00</p>
+        <p><b>โทรศัพท์:</b> 063 323 1028</p>
+    </div>
+
+    <div class="store-card"><h3> ซีเอ็ดบุ๊คเซ็นเตอร์ สาขา บิ๊กซีรัตนาธิเบศร์ 2</h3>
+        <p><b>ที่อยู่:</b> 68/777 หมู่8 ถนน รัตนาธิเบศร์ ตำบลบางกระสอ เมืองนนทบุรี</p>
+        <p><b>เวลาทำการ:</b> 10:30-19:30</p>
+        <p><b>โทรศัพท์:</b> 02 950 4852</p>
+    </div>
+
+    <div class="store-card"><h3> 59 เช่าหนังสือ</h3>
+        <p><b>ที่อยู่:</b> 59 ซอย สามัคคี 23 ท่าทราย เมืองนนทบุรี</p>
+        <p><b>เวลาทำการ:</b> 10:00-21:00</p>
+        <p><b>โทรศัพท์:</b> 094 549 5419</p>
+    </div>
+
+    <div class="store-card"><h3> B2S สาขาเซ็นทรัลเวสต์วิลล์ ราชพฤกษ์</h3>
+        <p><b>ตั้งอยู่ใน:</b> เซ็นทรัล เวสต์วิลล์</p>
+        <p><b>ที่อยู่:</b> 999 ถ. ราชพฤกษ์ ตำบล มหาสวัสดิ์ อำเภอบางกรวย</p>
+        <p><b>เวลาทำการ:</b> 10:00-22:00</p>
+        <p><b>โทรศัพท์:</b> 064 587 6481</p>
+    </div>
+
+    <div class="store-card"><h3> Katang books888</h3>
+        <p><b>ที่อยู่:</b> 11 ซอย ประชาราษฎร์ 16 ตำบลตลาดขวัญ เมืองนนทบุรี</p>
+        <p><b>เวลาทำการ:</b> 10:00-19:00</p>
+        <p><b>โทรศัพท์:</b> 089 122 4978</p>
+    </div>
+
+    <div class="store-card"><h3> ร้านหนังสือก้าวบรรทัด สาขาพระนั่งเกล้า</h3>
+        <p><b>ที่อยู่:</b> VFCF+628 ตำบล ไทรม้า เมืองนนทบุรี</p>
+        <p><b>เวลาทำการ:</b> 08:00-17:00</p>
+        <p><b>โทรศัพท์:</b> 096 789 4645</p>
+    </div>
+
+    <div class="store-card"><h3> ร้านนายอินทร์</h3>
+        <p><b>ที่อยู่:</b> นบ.3019 ตำบลบางตลาด อำเภอปากเกร็ด นนทบุรี</p>
+        <p><b>เวลาทำการ:</b> 10:00-20:00</p>
+        <p><b>โทรศัพท์:</b> -</p>
+    </div>
+
+    <div class="store-card"><h3> นายอินทร์ สาขา โฮมโปร ราชพฤกษ์</h3>
+        <p><b>ที่อยู่:</b> HOMEPRO ราชพฤกษ์ 82 หมู่ที่ 2 อาคาร A ห้อง RT-4/1 ตำบล บางขุนกอง อำเภอบางกรวย นนทบุรี</p>
+        <p><b>เวลาทำการ:</b> 9:00-21:00</p>
+        <p><b>โทรศัพท์: </b>+66 2 423 3261</p>
+    </div>
+
+    <div class="store-card"><h3>นายอินทร์ สาขา สำนักงานใหญ่</h3>
+    <p><b>ที่อยู่:</b> 108 ถนน บางกรวย-กรุงนนท์ ตำบล มหาสวัสดิ์ อำเภอบางกรวย นนทบุรี 11130 ไทย</p>
+    <p><b>เวลาทำการ:</b> 08:00-17:30 (ปิดวันเสาร์-อาทิตย์)</p>
+    <p><b>โทรศัพท์:</b> +66 2 423 9999</p>
+</div>
+<section class="bookstore-section" id="bookstoreSection" style="display:none;">
+
+</section>
+
+<footer>
+    © 2025 อ่านด้วยกัน | เว็บไซต์แนะนำร้านหนังสือ
+</footer>
+
+<script>
+    const slides = document.querySelector('.slides');
+    const images = document.querySelectorAll('.slides img');
+    const prev = document.querySelector('.arrow-left');
+    const next = document.querySelector('.arrow-right');
+    const imageCount = images.length;
+    let index = 0;
+    let isTransitioning = false;
+
+    function showSlide(i) {
+        if (isTransitioning) return;
+        isTransitioning = true;
+        slides.style.transition = "transform 0.8s ease";
+        slides.style.transform = `translateX(-${i * 512}px)`;
+        index = i;
+    }
+
+    slides.addEventListener('transitionend', () => {
+        isTransitioning = false;
+        if (index === imageCount - 1) {
+            slides.style.transition = "none";
+            slides.style.transform = "translateX(0)";
+            index = 0;
+        }
+    });
+
+    prev.addEventListener('click', () => {
+        if (index === 0) {
+            slides.style.transition = "none";
+            slides.style.transform = `translateX(-${(imageCount - 1) * 512}px)`;
+            index = imageCount - 2;
+            setTimeout(() => showSlide(index), 20);
+        } else {
+            showSlide(index - 1);
+        }
+        resetAutoSlide();
+    });
+
+    next.addEventListener('click', () => {
+        showSlide(index + 1);
+        resetAutoSlide();
+    });
+
+    let autoSlide = setInterval(() => {
+        showSlide(index + 1);
+    }, 5000);
+
+    function resetAutoSlide() {
+        clearInterval(autoSlide);
+        autoSlide = setInterval(() => {
+            showSlide(index + 1);
+        }, 5000);
+    }
+</script>
+
+</body>
+<script src="profile.js" defer></script>
+</html>

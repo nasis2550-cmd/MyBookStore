@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+{% block content %}
+  <h1>{{ post_title }}</h1>
+  <section class="card">
+    <h2>คอมเมนต์</h2>
+    <div id="comments-list" class="comments"></div>
+    <div id="comment-form-wrap" style="display:none;">
+      <textarea id="comment-input" rows="3" placeholder="พิมพ์คอมเมนต์..."></textarea>
+      <button id="comment-submit" class="btn primary">ส่งคอมเมนต์</button>
+      <p id="comment-msg" class="muted"></p>
+    </div>
+    <p id="comment-guest-msg" class="muted" style="display:none;">ต้องเข้าสู่ระบบจึงจะคอมเมนต์ได้</p>
+  </section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const CURRENT_POST_SLUG = {{ post_slug|tojson }};
+  async function loadComments() {
+    const r = await fetch(`/api/comments?post_slug=${encodeURIComponent(CURRENT_POST_SLUG)}`);
+    const j = await r.json();
+    const list = document.getElementById('comments-list');
+    list.innerHTML = '';
+    if (!j.ok) return;
+    if (j.comments.length === 0) {
+      list.innerHTML = '<p class="muted">ยังไม่มีคอมเมนต์</p>';
+      return;
+    }
+    for (const c of j.comments) {
+      const el = document.createElement('div');
+      el.className = 'comment-item';
+      el.innerHTML = `<div class="comment-meta">โดย <strong>${c.username}</strong> | <span>${c.created_at}</span></div>
+      <div class="comment-content"></div>`;
+      el.querySelector('.comment-content').textContent = c.content;
+      list.appendChild(el);
+    }
+  }
+  async function checkAuthForComment() {
+    const r = await fetch('/api/me');
+    const j = await r.json();
+    const wrap = document.getElementById('comment-form-wrap');
+    const guestMsg = document.getElementById('comment-guest-msg');
+    if (j.user) { wrap.style.display = 'block'; guestMsg.style.display = 'none'; }
+    else { wrap.style.display = 'none'; guestMsg.style.display = 'block'; }
+  }
+  async function submitComment() {
+    const ta = document.getElementById('comment-input');
+    const msg = document.getElementById('comment-msg');
+    const content = ta.value.trim();
+    if (!content) { msg.textContent = 'กรุณากรอกคอมเมนต์'; msg.style.color='crimson'; return; }
+    const r = await fetch('/api/comments', {method:'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({post_slug: CURRENT_POST_SLUG, content})});
+    const j = await r.json();
+    if (!j.ok) { msg.textContent = 'ผิดพลาด: ' + (j.error || ''); msg.style.color='crimson'; return; }
+    ta.value = '';
+    msg.textContent = 'ส่งคอมเมนต์แล้ว'; msg.style.color='seagreen';
+    loadComments();
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    loadComments();
+    checkAuthForComment();
+    document.getElementById('comment-submit').addEventListener('click', submitComment);
+    document.addEventListener('auth-changed', () => { checkAuthForComment(); });
+  });
+</script>
+{% endblock %}
