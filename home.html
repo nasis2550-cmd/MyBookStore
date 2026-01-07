@@ -1,44 +1,50 @@
-<!doctype html>
-<html lang="th">
+<!doctype html><!-- ระบุว่าเอกสารนี้เป็น HTML5 -->
+<html lang="th"><!-- กำหนดภาษาหลักของเว็บไซต์เป็นภาษาไทย -->
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>ร้านหนังสือนนทบุรี</title>
+  <meta charset="utf-8"> <!-- รองรับภาษาไทยและอักขระพิเศษ -->
+  <meta name="viewport" content="width=device-width,initial-scale=1"><!-- ทำให้เว็บแสดงผลได้ดีบนมือถือและทุกขนาดหน้าจอ -->
+  <title>ร้านหนังสือนนทบุรี</title> <!-- ชื่อเว็บไซต์ที่แสดงบนแท็บเบราว์เซอร์ -->
   <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
-  <!-- Google Maps API - replace key with your own for production -->
+  <!-- โหลดฟอนต์ Prompt จาก Google Fonts -->
+  <link rel="stylesheet" href="style.css">  <!-- เชื่อมไฟล์ CSS สำหรับตกแต่งเว็บไซต์ -->
+   <!-- เชื่อม Google Maps API สำหรับแสดงแผนที่และค้นหาสถานที่ -->
   <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBGf_fqp0K88MfZ51RNeGBrqFUWLJ5VJHM&libraries=places" defer></script>
 </head>
 <body class="bookstore">
   <header>
-    <div class="header-inner">
-      <div class="header-left">
-        <h1>ร้านหนังสือนนทบุรี</h1>
+    <div class="header-inner">           
+      <div class="header-left"> 
+        <h1>ร้านหนังสือนนทบุรี</h1>  
         <div style="font-size:13px;opacity:0.8">ค้นหา | รีวิว | แผนที่</div>
       </div>
       <div class="header-actions">
         <span id="userGreeting">👋 สวัสดี!</span>
         <button class="btn" onclick="location.href='Comment.html'">💬 คอมเม้นต์ทั้งหมด</button>
-        <button class="btn" onclick="location.href='admin.html'">⚙️ จัดการร้าน</button>
+  <button class="btn" onclick="location.href='add_bookstore.html'">➕ เพิ่มร้านหนังสือ</button>
         <button class="btn" onclick="location.href='login_red.html'">🔐 เข้าสู่ระบบ</button>
-      </div>
+      </div>  
     </div>
     <div class="filter-bar" role="group" aria-label="ตัวกรองร้านหนังสือ">
       <span class="group-label">หมวด:</span>
       <button class="btn" data-cat="ทั้งหมด" onclick="filterByCategory('ทั้งหมด')">ทั้งหมด</button>
-      <button class="btn" data-cat="มังงะ" onclick="location.href='Manga.html'">มังงะ/การ์ตูน</button>
-      <button class="btn" data-cat="นิยาย" onclick="location.href='Novel.html'">นิยาย</button>
-      <button class="btn" data-cat="ความรู้" onclick="location.href='knowledge.html'">ความรู้</button>
-
+      <button class="btn" data-cat="มังงะ" onclick="filterByCategory('มังงะ')">มังงะ/การ์ตูน</button>
+      <button class="btn" data-cat="นิยาย" onclick="filterByCategory('นิยาย')">นิยาย</button>
+      <button class="btn" data-cat="ความรู้" onclick="filterByCategory('ความรู้')">ความรู้</button>
       <button class="btn" data-cat="บอร์ดเกม" onclick="filterByCategory('บอร์ดเกม')">บอร์ดเกม</button>
       <button class="btn" data-nearby="1" onclick="findNearby()">📍 ใกล้ฉัน</button>
       <div class="filter-divider" aria-hidden="true"></div>
-      <span class="group-label">ขนาด:</span>
-      <button class="btn" data-type="all" onclick="filterByStoreType('all')">ทั้งหมด</button>
-      <button class="btn" data-type="ใหญ่" onclick="location.href='large_size.html'">ใหญ่</button>
-      <button class="btn" data-type="กลาง" onclick="location.href='medium_size.html'">กลาง</button>
-      <button class="btn" data-type="เล็ก" onclick="location.href='small_size.html'">เล็ก</button>
+      <span class="group-label" for="sortSelect">เรียงตาม:</span>
+      <select id="sortSelect" class="sort-select">
+        <option value="featured">แนะนำ</option>
+        <option value="latest">ร้านมาใหม่</option>
+        <option value="rating">คะแนนสูงสุด</option>
+        <option value="distance">ใกล้ฉัน</option>
+      </select>
       <div id="categorySummary" class="muted" style="margin-left:auto;font-size:12px"></div>
+    </div>
+    <div class="status-row">
+      <div id="geoStatus" class="status-pill">📍 ยังไม่ได้ขอใช้ตำแหน่ง</div>
+      <button id="geoRequest" class="btn ghost">ขอใช้ตำแหน่ง</button>
     </div>
   </header>
 
@@ -65,7 +71,7 @@
       </div>
       <div class="hero-right">
         <div class="image-frame" style="max-width:420px;width:100%">
-          <img src="SE-ED.jpg" alt="ตัวอย่างร้านหนังสือ" onerror="this.src='images/นายอิน.jpg'">
+          <img src="images/SE-ED.jpg" alt="ตัวอย่างร้านหนังสือ" onerror="this.src='images/นายอิน.jpg'">
         </div>
       </div>
     </div>
@@ -273,45 +279,56 @@
 
   <footer class="footer" style="color:#6f665c">© ร้านหนังสือนนทบุรี</footer>
 
-  <script src="main.js" defer></script>
-  <script src="profile.js" defer></script>
+  <script src="main.js" defer></script> <!--ใช้จัดการการค้นหา กรองร้าน แผนที่ และฟังก์ชันหลักของเว็บ-->
+  <script src="profile.js" defer></script><!-- สำหรับจัดการข้อมูลผู้ใช้ เช่น การแสดงชื่อผู้ที่ล็อกอิน -->
 
-  <!-- Back to top button -->
+
+  <!-- ปุ่มสำหรับเลื่อนกลับขึ้นไปด้านบนของหน้าเว็บ -->
   <button id="toTop" class="btn to-top" aria-label="กลับขึ้นด้านบน">⬆</button>
 
   <script>
-    // small snow generator (DOM) - decorative
+    // สร้างเอฟเฟกต์หิมะตก (ตกแต่งหน้าเว็บ)
     (function(){
-      const wrap = document.getElementById('snow')
-      if (!wrap) return
-      const COUNT = 40; // gentler snowfall
+      const wrap = document.getElementById('snow')// กล่องที่ใช้แสดงหิมะ
+      if (!wrap) return// ถ้าไม่มี element นี้ ให้หยุดทำงาน
+      const COUNT = 40; // จำนวนเม็ดหิมะ
       for(let i=0;i<COUNT;i++){
-        const d = document.createElement('div')
-        const size = (Math.random()*4 + 2)
-        d.style.left = (Math.random()*100)+'%'
+        const d = document.createElement('div')// สร้างเม็ดหิมะ
+        const size = (Math.random()*4 + 2) // สุ่มขนาด
+        d.style.left = (Math.random()*100)+'%'// สุ่มตำแหน่งแนวนอน
         d.style.width = size + 'px'
         d.style.height = size + 'px'
-        d.style.opacity = (Math.random()*0.5 + 0.25)
-        d.style.animationDuration = (14 + Math.random()*14)+'s'
-        d.style.animationDelay = (Math.random()*10)+'s'
-        wrap.appendChild(d)
+        d.style.opacity = (Math.random()*0.5 + 0.25) // สุ่มความโปร่งใส
+        d.style.animationDuration = (14 + Math.random()*14)+'s' // ความเร็วตก
+        d.style.animationDelay = (Math.random()*10)+'s' // หน่วงเวลา
+        wrap.appendChild(d) // เพิ่มหิมะลงหน้าเว็บ
       }
     })()
 
-    // show greeting when user in localStorage
-    document.addEventListener('DOMContentLoaded', ()=>{
-      const u = localStorage.getItem('currentUser')
-      if (u) {
-        try{ const obj = JSON.parse(u); document.getElementById('userGreeting').textContent = `👋 สวัสดี, ${obj.username}!` }catch(e){}
-      }
+     // แสดงข้อความทักทายผู้ใช้จาก session ของ server
+    document.addEventListener('DOMContentLoaded', async ()=>{
+      try {
+        const r = await fetch('/api/me');// ขอข้อมูลผู้ใช้
+        if(r.ok){
+          const j = await r.json();
+          if(j.authenticated){
+            // ถ้าล็อกอินอยู่ ให้แสดงชื่อผู้ใช้
+            document.getElementById('userGreeting').textContent = `👋 สวัสดี, ${j.username}!`;
+            return;
+          }
+        }
+      } catch(e) {}
+      document.getElementById('userGreeting').textContent = '👋 สวัสดี!'; // ถ้าไม่ได้ล็อกอิน แสดงข้อความเริ่มต้น
     })
 
-    // Back to top behavior
+    // การทำงานของปุ่มกลับขึ้นด้านบน
     const toTop = document.getElementById('toTop');
     window.addEventListener('scroll', ()=>{
+      // ถ้าเลื่อนลงเกิน 300px ให้แสดงปุ่ม
       if(window.scrollY > 300) toTop.classList.add('show');
       else toTop.classList.remove('show');
     });
+     // เมื่อกดปุ่ม ให้เลื่อนกลับขึ้นบนแบบนุ่มนวล
     toTop.addEventListener('click', ()=> window.scrollTo({top:0, behavior:'smooth'}));
   </script>
 </body>

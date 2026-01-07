@@ -1,5 +1,63 @@
 // main.js - clean store rendering with fallback data
 (function(){
+  const RUNNING_FROM_FILE = location.protocol === 'file:' || location.origin === 'null';
+  const { value: API_BASE, source: API_BASE_SOURCE } = (()=>{
+    const attr = document.documentElement?.getAttribute('data-api-base');
+    if(attr) return { value: attr.replace(/\/$/, ''), source: 'attr' };
+    const stored = localStorage.getItem('bookstore_api_base');
+    if(stored) return { value: stored.replace(/\/$/, ''), source: 'storage' };
+    if(RUNNING_FROM_FILE){
+      return { value: 'http://localhost:8080', source: 'file-default' };
+    }
+    return { value: '', source: 'none' };
+  })();
+
+  window.BookstoreAPI = window.BookstoreAPI || {};
+  window.BookstoreAPI.base = API_BASE;
+  window.BookstoreAPI.setBase = function(newBase=''){
+    const clean = (newBase||'').trim().replace(/\/$/, '');
+    if(clean){ localStorage.setItem('bookstore_api_base', clean); }
+    else { localStorage.removeItem('bookstore_api_base'); }
+    location.reload();
+  };
+
+  function apiUrl(path){
+    if(/^https?:/i.test(path)) return path;
+    const normalized = path.startsWith('/') ? path : `/${path}`;
+    return API_BASE ? `${API_BASE}${normalized}` : normalized;
+  }
+
+  function resolveMediaSrc(src){
+    if(!src) return src;
+    if(/^https?:/i.test(src)) return src;
+    const trimmed = String(src).trim();
+    const normalized = trimmed.replace(/^\//,'');
+    const preferRelative = RUNNING_FROM_FILE && API_BASE_SOURCE === 'file-default';
+    if(API_BASE && !preferRelative){
+      return `${API_BASE}/${normalized}`;
+    }
+    if(trimmed.startsWith('/')){
+      return preferRelative ? normalized : `/${normalized}`;
+    }
+    return trimmed;
+  }
+
+  // --- Server session greeting (replaces localStorage user) ---
+  async function refreshAuthGreeting(){
+    try {
+      const r = await fetch(apiUrl('/api/me'));
+      if(r.ok){
+        const j = await r.json();
+        if(j.authenticated){
+          const el = document.getElementById('userGreeting');
+          if(el) el.textContent = `👋 สวัสดี, ${j.username}!`;
+          return;
+        }
+      }
+    } catch(e) {}
+    const el = document.getElementById('userGreeting');
+    if(el) el.textContent = '👋 สวัสดี!';
+  }
   // embedded fallback data (if API/JSON fails) - always shows stores
   const FALLBACK_STORES = [
   { "name": "SE-ED Book Store - Central Westgate", "category": "ทั่วไป", "books": "นิยาย, การพัฒนา, ธุรกิจ", "location": "เซ็นทรัล เวสต์เกต", "address": "VCH6+476 ตำบล เสาธงหิน อำเภอบางใหญ่ นนทบุรี 11110", "lat": 13.87783090709703, "lng": 100.41063110963587, "type": "ร้านหนังสือขนาดใหญ่", "phone": "02 194 2776", "hours": "10:00-22:00", "rating": 4.8 },
@@ -82,26 +140,83 @@
     ,'Legendary Wargame': { lat: 13.838548369836948, lng: 100.40156915406288 }
   };
 
-  async function fetchBookstores(){
-    // Try API first, normalize payload shape, then fallback to raw JSON, then embedded data
-    let base = [];
-    try{
-      const r = await fetch('/api/bookstores');
-      if (r.ok){
-        const j = await r.json();
-        base = Array.isArray(j) ? j : (Array.isArray(j.data) ? j.data : []);
-      }
-    }catch(e){}
-    if(base.length === 0){
-      try{
-        const r2 = await fetch('/data/bookstores.json');
-        if (r2.ok){
-          const j2 = await r2.json();
-          base = Array.isArray(j2) ? j2 : (Array.isArray(j2.data) ? j2.data : []);
+  const imageErrorLog = new Set();
+  let currentSortKey = 'featured';
+  window.userLocation = window.userLocation || null;
+
+  async function fetchBookstores(options = {}){
+    const params = new URLSearchParams();
+    if(options.sort && options.sort !== 'featured') params.set('sort', options.sort);
+    if(options.lat != null && options.lng != null){
+      params.set('lat', options.lat);
+      params.set('lng', options.lng);
+      if(options.radius) params.set('radius', options.radius);
+    }
+  let base = [];
+  const endpoint = params.toString() ? apiUrl(`/api/bookstores?${params}`) : apiUrl('/api/bookstores');
+    try {
+      const rs = await fetch(endpoint);
+      if(rs.ok){
+        const js = await rs.json();
+        const arr = Array.isArray(js) ? js : (js.data || []);
+        if(arr.length){
+          base = arr.map(s => ({
+            ...s,
+            lat: s.lat ?? s.latitude,
+            lng: s.lng ?? s.longitude
+          }));
         }
-      }catch(e){}
+      }
+    } catch(e) {}
+    if(base.length === 0){
+      try {
+        const fallbackRs = await fetch(apiUrl('/api/shops'));
+        if(fallbackRs.ok){
+          const js = await fallbackRs.json();
+          const arr = Array.isArray(js) ? js : (js.data || []);
+          if(arr.length){
+            base = arr.map(s => ({
+              ...s,
+              lat: s.lat ?? s.latitude,
+              lng: s.lng ?? s.longitude
+            }));
+          }
+        }
+      } catch(e) {}
+    }
+    if(base.length === 0){
+      try {
+        const r2 = await fetch('/data/bookstores.json');
+        if(r2.ok){
+          const j2 = await r2.json();
+          base = Array.isArray(j2) ? j2 : (j2.data || []);
+        }
+      } catch(e) {}
     }
     if(base.length === 0){ base = FALLBACK_STORES.slice(); }
+
+    // Enrich missing fields (category, type, books, location, lat/lng) from FALLBACK_STORES by name
+    // This ensures on-page filters like มังงะ/ความรู้/ขนาดร้าน work even when API data is sparse.
+    try {
+      const byNameFallback = new Map(FALLBACK_STORES.map(s => [s.name, s]));
+      base = base.map(s => {
+        const f = byNameFallback.get(s.name);
+        if(!f) return s;
+        return {
+          ...s,
+          category: s.category || f.category || '',
+          books: s.books || f.books || '',
+          location: s.location || f.location || '',
+          address: s.address || f.address || '',
+          lat: (s.lat != null ? s.lat : (s.latitude != null ? s.latitude : f.lat)),
+          lng: (s.lng != null ? s.lng : (s.longitude != null ? s.longitude : f.lng)),
+          type: s.type || f.type || '',
+          phone: s.phone || f.phone || '',
+          hours: s.hours || f.hours || '',
+          rating: (s.rating != null ? s.rating : f.rating)
+        };
+      });
+    } catch(e) {}
     // Merge any offline stores saved by admin page
     let offline = [];
     try{ offline = JSON.parse(localStorage.getItem('offline_stores')||'[]'); }catch(e){}
@@ -115,12 +230,131 @@
     return base;
   }
 
+  function recordImageFailure(storeName, src){
+    const key = `${storeName||'unknown'}|${src}`;
+    if(!imageErrorLog.has(key)){
+      imageErrorLog.add(key);
+    }
+  }
+
+  function showImageWarning(storeName, card){
+    if(!card) return;
+    if(card.querySelector('.image-warning')) return;
+    const badge = document.createElement('div');
+  badge.className = 'image-warning';
+  badge.textContent = `⚠️ รูปไม่แสดง${storeName ? ` (${storeName})` : ''}`;
+    const heading = card.querySelector('h3');
+    if(heading) heading.insertAdjacentElement('afterend', badge);
+  }
+
+  function loadStoreImage(imgEl, store, card, opts = {}){
+    if(!imgEl) return;
+  const custom = [];
+  if(store.image_url) custom.push(resolveMediaSrc(store.image_url));
+  if(store.image_thumb_url) custom.push(resolveMediaSrc(store.image_thumb_url));
+  const fallbackCands = imageCandidatesFor(store.name).map(resolveMediaSrc);
+  const cands = [...custom, ...fallbackCands].filter(Boolean);
+    if(!cands.length){ imgEl.remove(); showImageWarning(store.name, card); return; }
+    imgEl.style.display='none';
+    let idx = 0;
+    const tryNext = ()=>{
+      if(idx >= cands.length){
+        imgEl.remove();
+        if(typeof opts.onFail === 'function'){ opts.onFail(); }
+        else showImageWarning(store.name, card);
+        return;
+      }
+      const src = cands[idx++];
+      imgEl.src = src;
+      imgEl.onload = ()=>{ imgEl.style.display='block'; };
+      imgEl.onerror = ()=>{ recordImageFailure(store.name, src); tryNext(); };
+    };
+    tryNext();
+  }
+
+  function updateGeoStatus(state, coords){
+    const el = document.getElementById('geoStatus');
+    if(!el) return;
+    let text = '';
+    switch(state){
+      case 'granted':
+        if(coords){ text = `✅ แชร์ตำแหน่งแล้ว (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})`; }
+        else text = '✅ แชร์ตำแหน่งแล้ว';
+        el.classList.remove('status-warning');
+        el.classList.add('status-ok');
+        break;
+      case 'denied':
+        text = '⚠️ ปฏิเสธการแชร์ตำแหน่ง — ตรวจสอบการตั้งค่าเบราว์เซอร์';
+        el.classList.add('status-warning');
+        el.classList.remove('status-ok');
+        break;
+      case 'unsupported':
+        text = '🚫 เบราว์เซอร์ไม่รองรับการระบุตำแหน่ง';
+        el.classList.add('status-warning');
+        el.classList.remove('status-ok');
+        break;
+      default:
+        text = '📍 ยังไม่ได้ขอใช้ตำแหน่ง';
+        el.classList.remove('status-warning','status-ok');
+    }
+    el.textContent = text;
+  }
+
+  function initGeoPanel(){
+    if(!navigator.geolocation){ updateGeoStatus('unsupported'); return; }
+    if(navigator.permissions && navigator.permissions.query){
+      navigator.permissions.query({ name:'geolocation' }).then(result => {
+        updateGeoStatus(result.state);
+        result.onchange = ()=> updateGeoStatus(result.state, window.userLocation);
+      }).catch(()=> updateGeoStatus('prompt'));
+    } else {
+      updateGeoStatus('prompt');
+    }
+  }
+
+  function requestUserLocation(){
+    if(!navigator.geolocation) return Promise.reject(new Error('เบราว์เซอร์ไม่รองรับตำแหน่งที่ตั้ง'));
+    return new Promise((resolve, reject)=>{
+      navigator.geolocation.getCurrentPosition(pos => {
+        const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        window.userLocation = coords;
+        updateGeoStatus('granted', coords);
+        resolve(coords);
+      }, err => {
+        updateGeoStatus(err.code === err.PERMISSION_DENIED ? 'denied' : 'prompt');
+        reject(err);
+      }, { enableHighAccuracy: true, timeout: 15000 });
+    });
+  }
+
+  function buildFetchOptions(targetSort = currentSortKey){
+    const opts = {};
+    if(targetSort === 'latest') opts.sort = 'latest';
+    else if(targetSort === 'rating') opts.sort = 'rating';
+    else if(targetSort === 'distance' && window.userLocation){
+      opts.sort = 'distance';
+      opts.lat = window.userLocation.lat;
+      opts.lng = window.userLocation.lng;
+      opts.radius = 50;
+    }
+    return opts;
+  }
+
   function imageCandidatesFor(name){
     const n = (name||'').toLowerCase();
     const cands = [];
     if(!name) return cands;
     // 1) exact store-name files in images/ with common extensions
     ['.jpg','.png','.webp','.jpeg'].forEach(ext => cands.push(`images/${name}${ext}`));
+    // 1.1) tolerant variants: trim/multiple-space collapse/remove symbols
+    try {
+      const collapsed = name.replace(/\s+/g,' ').trim();
+      const noSymbols = collapsed.replace(/[()@•·]/g,'').replace(/\s+/g,' ').trim();
+      const variants = new Set([collapsed, noSymbols]);
+      variants.forEach(v=> ['.jpg','.png','.webp','.jpeg'].forEach(ext => cands.push(`images/${v}${ext}`)));
+      // also handle accidental space before extension (Windows filenames sometimes have it)
+      variants.forEach(v=> ['.jpg','.png','.webp','.jpeg'].forEach(ext => cands.push(`images/${v} ${ext}`)));
+    } catch(e){}
 
     // 2) aliases for known variations or different file names
     const alias = {
@@ -191,7 +425,7 @@
     a.classList.add('card-appear');
     a.setAttribute('tabindex','0');
     const candidates = imageCandidatesFor(s.name);
-    const imgTop = candidates.length
+    const imgTop = (candidates.length || s.image_url)
       ? `<img class="store-img" alt="${escapeHtml(s.name)}" style="width:100%;height:130px;object-fit:cover;border-radius:10px;margin-bottom:8px;display:none">`
       : '';
     a.innerHTML = `
@@ -222,15 +456,7 @@
     a.querySelector('[data-action="map"]').addEventListener('click',()=> openMapFor(s));
     // โหลดรูปจาก mapping (ลองหลายพาธ) และซ่อนหากไม่พบ
     const imgEl = a.querySelector('.store-img');
-    if(imgEl && candidates.length){
-      const loadNext = (i)=>{
-        if(i>=candidates.length){ imgEl.remove(); return; }
-        imgEl.src = candidates[i];
-        imgEl.onload = ()=>{ imgEl.style.display='block'; };
-        imgEl.onerror = ()=> loadNext(i+1);
-      };
-      loadNext(0);
-    }
+    loadStoreImage(imgEl, s, a);
     return a;
   }
 
@@ -248,6 +474,7 @@
   function renderStores(list){
     const parent = document.getElementById('storeList');
     if(!parent) return;
+    imageErrorLog.clear();
     parent.innerHTML = '';
     // Bring sponsors to top
     const sponsors = list.filter(s=> SPONSORS.has(s.name));
@@ -374,45 +601,81 @@
     try {
       const val = (document.getElementById('searchInput')?.value || '').trim();
       if(val.length){
-        fetch('/api/inputs', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({type:'search', page:'home', value: val, user: (localStorage.getItem('currentUser') ? JSON.parse(localStorage.getItem('currentUser')).username : 'ผู้ใช้ทั่วไป') })});
+  fetch(apiUrl('/api/inputs'), {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({type:'search', page:'home', value: val, user: (localStorage.getItem('currentUser') ? JSON.parse(localStorage.getItem('currentUser')).username : 'ผู้ใช้ทั่วไป') })});
       }
     } catch(e){}
     filterAndRender();
     document.getElementById('storeList')?.scrollIntoView({behavior:'smooth'});
   }
 
+  async function applySort(sortKey, opts = {}){
+    if(sortKey === currentSortKey && window.bookstores?.length && !opts.force){
+      const selectEl = document.getElementById('sortSelect');
+      if(selectEl) selectEl.value = sortKey;
+      return;
+    }
+    if(sortKey === 'distance' && !window.userLocation){
+      try {
+        await requestUserLocation();
+      } catch(err){
+        alert('ต้องอนุญาตการเข้าถึงตำแหน่งเพื่อเรียงตามระยะทาง');
+        const selectEl = document.getElementById('sortSelect');
+        if(selectEl) selectEl.value = currentSortKey;
+        return;
+      }
+    }
+    currentSortKey = sortKey;
+  const selectEl = document.getElementById('sortSelect');
+  if(selectEl) selectEl.value = sortKey;
+    if(!opts.skipSkeleton) renderSkeletons(6);
+    try {
+      const data = await fetchBookstores(buildFetchOptions(sortKey));
+      window.bookstores = data;
+      const labelMap = {
+        featured: 'ทั้งหมด',
+        latest: 'ร้านมาใหม่',
+        rating: 'คะแนนสูงสุด',
+        distance: 'เรียงตามระยะทาง'
+      };
+      renderStores.currentLabel = labelMap[sortKey] || 'ทั้งหมด';
+      renderStores(window.bookstores);
+      updateButtonCounts();
+    } catch(e){
+      console.error('applySort failed', e);
+      alert('ไม่สามารถเรียงข้อมูลได้');
+    }
+  }
+
 
   async function findNearby(){
     // Active state for the nearby button
     toggleActiveNearbyBtn();
-    if(!navigator.geolocation){ alert('เบราว์เซอร์ไม่รองรับตำแหน่งที่ตั้ง'); return; }
-    navigator.geolocation.getCurrentPosition(async pos => {
-      const lat = pos.coords.latitude, lng = pos.coords.longitude;
-      try{
-        const r = await fetch(`/api/bookstores/nearby?lat=${lat}&lng=${lng}&radius=10`);
-        if(r.ok){ 
-          const json = await r.json();
-          const arr = Array.isArray(json) ? json : (Array.isArray(json.data) ? json.data : []);
-          if (arr.length){
-            renderStores.currentLabel = 'ใกล้ฉัน (≤10 กม. จากตำแหน่งคุณ)';
-            renderStores(arr.map(x => ({...x}))); // ensure consistent shape
-            document.getElementById('googleMap')?.scrollIntoView({behavior:'smooth'});
-            return;
-          }
-        }
-        // If API not available, compute on client as fallback
-        if(Array.isArray(window.bookstores)){
-          const withDist = window.bookstores
-            .filter(s=> typeof s.lat==='number' && typeof s.lng==='number')
-            .map(s=> ({...s, distance_km: haversineKm(lat,lng, s.lat, s.lng)}))
-            .filter(s=> s.distance_km <= 10)
-            .sort((a,b)=> a.distance_km - b.distance_km);
+    try{
+      const coords = await requestUserLocation();
+  const r = await fetch(apiUrl(`/api/bookstores/nearby?lat=${coords.lat}&lng=${coords.lng}&radius=10`));
+      if(r.ok){
+        const json = await r.json();
+        const arr = Array.isArray(json) ? json : (Array.isArray(json.data) ? json.data : []);
+        if(arr.length){
           renderStores.currentLabel = 'ใกล้ฉัน (≤10 กม. จากตำแหน่งคุณ)';
-          renderStores(withDist);
+          renderStores(arr.map(x => ({...x}))); 
           document.getElementById('googleMap')?.scrollIntoView({behavior:'smooth'});
+          return;
         }
-      }catch(e){ alert('ค้นหาที่อยู่ใกล้เคียงล้มเหลว'); }
-    }, err => { alert('ไม่สามารถรับตำแหน่งได้: ' + (err.message||err.code)); });
+      }
+      if(Array.isArray(window.bookstores)){
+        const withDist = window.bookstores
+          .filter(s=> typeof s.lat==='number' && typeof s.lng==='number')
+          .map(s=> ({...s, distance_km: haversineKm(coords.lat, coords.lng, s.lat, s.lng)}))
+          .filter(s=> s.distance_km <= 10)
+          .sort((a,b)=> a.distance_km - b.distance_km);
+        renderStores.currentLabel = 'ใกล้ฉัน (≤10 กม. จากตำแหน่งคุณ)';
+        renderStores(withDist);
+        document.getElementById('googleMap')?.scrollIntoView({behavior:'smooth'});
+      }
+    }catch(err){
+      alert('ไม่สามารถค้นหาร้านใกล้คุณได้: ' + (err.message || 'Unknown error'));
+    }
   }
 
   // small helpers for distance and active states
@@ -519,7 +782,7 @@
       let comments = [];
       // Try API first
       try{
-        const r = await fetch(`/api/comments?store=${encodeURIComponent(storeName)}`);
+  const r = await fetch(apiUrl(`/api/comments?store=${encodeURIComponent(storeName)}`));
         if(r.ok){
           const json = await r.json();
           comments = Array.isArray(json) ? json : (json.data || []);
@@ -568,49 +831,31 @@
     if(!input) return;
     const text = input.value.trim();
     if(!text) return alert('❌ กรุณาพิมพ์คอมเม้นต์');
-    
-    const user = localStorage.getItem('currentUser') ? JSON.parse(localStorage.getItem('currentUser')).username : 'ผู้ใช้ทั่วไป';
-    const newComment = { user, text, ts: new Date().toISOString() };
-    
-    try{
-      // Try to send to API (support both schemas)
-      let r = await fetch('/api/comments', {
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({store:storeName, user, text, ts: new Date().toISOString()})
-      });
-      if(!r.ok){
-        // retry with alternate schema from backend variant
-        r = await fetch('/api/comments', {
-          method:'POST',
-          headers:{'Content-Type':'application/json'},
-          body: JSON.stringify({store_name:storeName, username:user, text})
-        });
-      }
-
-      // Regardless of API success, save to localStorage
-      const stored = localStorage.getItem('comments_' + storeName);
-      let comments = stored ? JSON.parse(stored) : [];
-      comments.push(newComment);
-      localStorage.setItem('comments_' + storeName, JSON.stringify(comments));
-      
+    // Require server auth
+    let authUser = null;
+    try {
+  const me = await fetch(apiUrl('/api/me'));
+      if(me.ok){ const j = await me.json(); if(j.authenticated) authUser = j.username; }
+    } catch(e) {}
+    if(!authUser){ alert('⚠️ กรุณาเข้าสู่ระบบก่อนแสดงความคิดเห็น'); return; }
+    // Resolve shop_id from loaded stores
+    let shopId = null;
+    if(Array.isArray(window.bookstores)){
+      const match = window.bookstores.find(s=> s.name === storeName);
+      if(match && match.id) shopId = match.id;
+    }
+    try {
+      const payload = { text, ts: new Date().toISOString() };
+      if(shopId != null) payload.shop_id = shopId; else payload.store = storeName;
+  const r = await fetch(apiUrl('/api/comments'), { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      if(!r.ok){ alert('❌ ส่งคอมเม้นต์ไม่สำเร็จ'); return; }
       alert('✅ ส่งคอมเม้นต์สำเร็จ!');
-      input.value = '';
-
-      // Redirect to comment hub page
+      input.value='';
       closeCommentModal();
       location.href = `Comment.html?store=${encodeURIComponent(storeName)}`;
-    }catch(e){
+    } catch(e){
       console.error('Post comment error:', e);
-      // Still save to localStorage even if API fails
-      const stored = localStorage.getItem('comments_' + storeName);
-      let comments = stored ? JSON.parse(stored) : [];
-      comments.push(newComment);
-      localStorage.setItem('comments_' + storeName, JSON.stringify(comments));
-      alert('✅ บันทึกคอมเม้นต์สำเร็จ (ออฟไลน์)');
-      input.value = '';
-      closeCommentModal();
-      location.href = `Comment.html?store=${encodeURIComponent(storeName)}`;
+      alert('❌ ไม่สามารถส่งคอมเม้นต์');
     }
   }
 
@@ -658,19 +903,11 @@
     panel.querySelector('[data-act="map"]').addEventListener('click', ()=> openMapFor(s));
     // attempt to load image candidates
     const imgEl = panel.querySelector('.store-detail-img');
-    const candidates = imageCandidatesFor(s.name);
-    if(imgEl && candidates.length){
-      imgEl.style.display='none';
-      const loadNext = (i)=>{
-        if(i>=candidates.length){ imgEl.parentElement.remove(); return; }
-        imgEl.src = candidates[i];
-        imgEl.onload = ()=>{ imgEl.style.display='block'; };
-        imgEl.onerror = ()=> loadNext(i+1);
-      };
-      loadNext(0);
+    if(imgEl){
+      const wrapper = panel.querySelector('.store-detail-img-wrap');
+      loadStoreImage(imgEl, s, null, { onFail: ()=> wrapper?.remove() });
     } else {
-      // no image => remove wrapper for cleaner layout
-      imgEl?.parentElement?.remove();
+      panel.querySelector('.store-detail-img-wrap')?.remove();
     }
     ov.appendChild(panel); document.body.appendChild(ov);
   }
@@ -679,7 +916,12 @@
   document.addEventListener('DOMContentLoaded', async ()=>{
     // show skeletons while loading
     renderSkeletons(8);
-    window.bookstores = await fetchBookstores();
+    initGeoPanel();
+    await refreshAuthGreeting();
+    window.bookstores = await fetchBookstores(buildFetchOptions('featured'));
+    currentSortKey = 'featured';
+    const sortEl = document.getElementById('sortSelect');
+    if(sortEl) sortEl.value = 'featured';
     renderStores.currentLabel = 'ทั้งหมด';
     renderStores(window.bookstores);
     // render sponsor hero banner
@@ -701,6 +943,8 @@
       btn.addEventListener('click', ()=> toggleActiveCategoryBtn(btn.getAttribute('data-cat')));
     });
     document.querySelector('button[data-nearby]')?.addEventListener('click', toggleActiveNearbyBtn);
+    document.getElementById('geoRequest')?.addEventListener('click', ()=> requestUserLocation().catch(()=>{}));
+    sortEl?.addEventListener('change', e=> applySort(e.target.value));
     updateButtonCounts();
     // Live in-page filtering (real-time) while preserving search page navigation on Enter / button
     const liveInput = document.getElementById('searchInput');
@@ -719,7 +963,7 @@
     window.addEventListener('storage', async (ev)=>{
       if(ev.key === 'new_store_added'){
         try{
-          const latest = await fetchBookstores();
+          const latest = await fetchBookstores(buildFetchOptions());
           if(Array.isArray(latest) && latest.length){
             window.bookstores = latest;
             renderStores.currentLabel = 'ทั้งหมด';

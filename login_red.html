@@ -203,6 +203,8 @@
       font-weight: 600; transition: background .2s ease, transform .2s ease;
     }
     .btn-mini:hover { background: rgba(255,255,255,0.18); transform: translateY(-1px); }
+    .btn-mini.btn-danger { background: rgba(255,80,80,0.35); border-color: rgba(255,120,120,0.55); }
+    .btn-mini.btn-danger:hover { background: rgba(255,80,80,0.5); }
 
     .saved-accounts {
       margin-top: 16px;
@@ -218,7 +220,7 @@
     .account-item .info { display:flex; align-items:center; gap:10px; }
     .account-item .name { font-weight: 600; }
     .account-item .email { font-size: 12px; opacity: .9; }
-    .account-item .actions { display:flex; gap:8px; }
+    .account-item .actions { display:flex; gap:8px; flex-wrap: wrap; }
     .tag { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.25); }
 
     /* Fancy dual action row: signup button swaps side */
@@ -350,7 +352,7 @@
           </div>
           <div class="form-group" style="display:flex;align-items:center;gap:8px">
             <input type="checkbox" id="rememberMe" style="width:auto">
-            <label for="rememberMe" style="margin:0">จำการเข้าสู่ระบบ (30 วัน)</label>
+            <label for="rememberMe" style="margin:0">เข้าสู่ระบบ</label>
           </div>
           <button type="submit" class="btn-auth" id="btnLogin">เข้าสู่ระบบ</button>
         </form>
@@ -389,7 +391,7 @@
             <label for="signupAvatar">🖼️ รูปโปรไฟล์ (เลือกไฟล์ภาพเล็ก)</label>
             <input type="file" id="signupAvatar" accept="image/*">
           </div>
-          <button type="submit" class="btn-auth" id="btnDoSignup">สร้างบัญชีและเข้าสู่ระบบ</button>
+          <button type="submit" class="btn-auth" id="btnDoSignup">สร้างบัญชี</button>
         </form>
         <div class="dual-actions swap" id="dualActionsSignup">
           <button class="btn-ghost" id="btnBackToLogin" type="button">⬅ กลับไปเข้าสู่ระบบ</button>
@@ -453,6 +455,15 @@
       return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
     }
 
+    function readFileAsDataURL(file){
+      return new Promise((resolve,reject)=>{
+        const fr = new FileReader();
+        fr.onload = ()=> resolve(fr.result);
+        fr.onerror = reject;
+        fr.readAsDataURL(file);
+      });
+    }
+
     // Email check
     function isEmail(x){ return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x); }
 
@@ -471,21 +482,7 @@
       }
     }
 
-    // Attempt server login first; fallback to local
-    async function tryServerLogin(user, password){
-      try {
-        const res = await fetch('/api/login', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ user, password })
-        });
-        if(!res.ok) return null; // fall back
-        const data = await res.json();
-        if(data && data.status==='success'){
-          return { username: data.username || user, email: data.email || user };
-        }
-        return null;
-      } catch { return null; }
-    }
+    // โหมดออนไลน์: ใช้ API เซิร์ฟเวอร์เป็นหลัก และ fallback ออฟไลน์เมื่อจำเป็น
 
     async function handleLoginSubmit(e){
       e.preventDefault();
@@ -493,19 +490,38 @@
       const password = document.getElementById('password').value;
       const remember = document.getElementById('rememberMe').checked;
       if(!user || !password){ showMessage('⚠️ กรุณากรอกชื่อผู้ใช้และรหัสผ่าน', 'error'); return; }
-
-      // 1) Server attempt
-      const serverUser = await tryServerLogin(user, password);
-      if(serverUser){
-        setCurrentUser(serverUser);
-        if(remember){ const s=getSessions(); s[serverUser.email]= { createdAt:Date.now(), expiresAt: Date.now()+30*24*60*60*1000 }; setSessions(s); }
-        showMessage('✅ เข้าสู่ระบบสำเร็จ!', 'success');
-        setTimeout(()=> location.href = 'home.html', 900);
-        return;
-      }
-
-      // 2) Local fallback
       const users = getUsers();
+      const passwordHash = await hashText(password);
+      // Server login first
+      try{
+        const payload = isEmail(user) ? { email: user, password } : { username: user, password };
+        const r = await fetch('/api/login', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload), credentials:'include' });
+        const j = await r.json().catch(()=>({}));
+        if(r.ok && j && j.status==='success'){
+          // establish local current user for UI convenience
+          const existing = users[j.user.email] || {};
+          users[j.user.email] = {
+            name: j.user.username,
+            hash: passwordHash,
+            createdAt: existing.createdAt || Date.now(),
+            avatar: existing.avatar || null
+          };
+          setUsers(users);
+          const profile = { email: j.user.email, username: j.user.username };
+          if(users[j.user.email].avatar) profile.avatar = users[j.user.email].avatar;
+          setCurrentUser(profile);
+          if(remember){ const s=getSessions(); s[profile.email]= { createdAt:Date.now(), expiresAt: Date.now()+30*24*60*60*1000 }; setSessions(s); }
+          showMessage('✅ เข้าสู่ระบบสำเร็จ! กำลังพาไปหน้าแรก...', 'success');
+          setTimeout(()=> location.href='home.html', 700);
+          return;
+        }
+        if(j && j.status==='unverified'){
+          showMessage('บัญชียังไม่ยืนยันอีเมล กรุณาตรวจอีเมลหรือส่งใหม่จากหน้าโปรไฟล์', 'error');
+          return;
+        }
+      }catch(e){ /* fall back to local */ }
+
+      // Local login fallback
       const emailKey = isEmail(user) ? user.toLowerCase() : null;
       let foundEmail = emailKey;
       if(!foundEmail){
@@ -518,16 +534,22 @@
         gotoView('viewSignup');
         return;
       }
-      const hash = await hashText(password);
-      if(users[foundEmail].hash !== hash){
+      if(users[foundEmail].hash !== passwordHash){
         showMessage('❌ รหัสผ่านไม่ถูกต้อง', 'error');
         return;
       }
-      const profile = { email: foundEmail, username: users[foundEmail].name || foundEmail.split('@')[0] };
+      const profile = { email: foundEmail, username: users[foundEmail].name || foundEmail.split('@')[0], avatar: users[foundEmail].avatar };
       setCurrentUser(profile);
+      // Notify server to record login event in database (best-effort)
+      try {
+        const payload = { identifier: foundEmail, username: profile.username, email: foundEmail, display_name: profile.username };
+        fetch('/api/local-login', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) }).catch(()=>{});
+      } catch(e) {}
       if(remember){ const s=getSessions(); s[foundEmail]= { createdAt:Date.now(), expiresAt: Date.now()+30*24*60*60*1000 }; setSessions(s); }
-      showMessage('✅ เข้าสู่ระบบสำเร็จ!', 'success');
-      setTimeout(()=> location.href = 'home.html', 900);
+      showMessage('✅ เข้าสู่ระบบสำเร็จ! กำลังพาไปหน้าแรก...', 'success');
+      renderAccountBar();
+      renderSavedAccounts();
+      setTimeout(()=> location.href='home.html', 700);
     }
 
     async function handleSignupSubmit(e){
@@ -536,26 +558,68 @@
       const email = document.getElementById('signupEmail').value.trim().toLowerCase();
       const pass1 = document.getElementById('signupPassword').value;
       const pass2 = document.getElementById('signupPassword2').value;
-      const avatarFile = document.getElementById('signupAvatar').files[0];
+      const avatarFile = document.getElementById('signupAvatar').files && document.getElementById('signupAvatar').files[0];
+      const desiredUsername = name || email.split('@')[0];
       if(!isEmail(email)) { showMessage('⚠️ อีเมลไม่ถูกต้อง', 'error'); return; }
       if(pass1.length < 6) { showMessage('⚠️ รหัสผ่านอย่างน้อย 6 ตัวอักษร', 'error'); return; }
       if(pass1 !== pass2) { showMessage('⚠️ รหัสผ่านไม่ตรงกัน', 'error'); return; }
-      const users = getUsers();
-      if(users[email]){ showMessage('❌ อีเมลนี้มีบัญชีอยู่แล้ว ลองเข้าสู่ระบบ', 'error'); gotoView('viewLogin'); return; }
-      const hash = await hashText(pass1);
       let avatarData = null;
       if(avatarFile){
-        // open cropping modal and wait for user to confirm
-        avatarData = await new Promise(resolve => {
-          openAvatarCrop(avatarFile, dataUrl => resolve(dataUrl));
-        });
+        try { avatarData = await readFileAsDataURL(avatarFile); } catch { avatarData = null; }
       }
-      users[email] = { name, hash, createdAt: Date.now(), avatar: avatarData };
+      const passwordHash = await hashText(pass1);
+      const users = getUsers();
+      // Server signup first
+      try {
+        const payload = { username: desiredUsername, email, password: pass1 };
+        const r = await fetch('/api/register', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload), credentials:'include' });
+        const j = await r.json().catch(()=>({}));
+        if(r.ok && j && j.status==='success'){
+          showMessage('🎉 สมัครสำเร็จ! กำลังเข้าสู่ระบบ...', 'success');
+          const assignedName = (j.user && j.user.username) || j.username_assigned || desiredUsername;
+          users[email] = {
+            name: assignedName,
+            hash: passwordHash,
+            createdAt: users[email]?.createdAt || Date.now(),
+            avatar: avatarData || users[email]?.avatar || null
+          };
+          setUsers(users);
+          const profile = { email: j.user.email, username: assignedName };
+          if(users[email].avatar) profile.avatar = users[email].avatar;
+          setCurrentUser(profile);
+          setTimeout(()=> location.href='home.html', 800);
+          return;
+        } else if (r.status === 409) {
+          const rawMessage = (j && typeof j.message === 'string') ? j.message.toLowerCase() : '';
+          if(rawMessage.includes('username')){
+            showMessage('⚠️ ชื่อซ้ำ กรุณาเลือกชื่อผู้ใช้อื่น', 'error');
+          } else if(rawMessage.includes('email')){
+            showMessage('⚠️ อีเมลนี้ถูกใช้แล้ว', 'error');
+          } else {
+            showMessage('⚠️ อีเมลหรือชื่อผู้ใช้ถูกใช้แล้ว', 'error');
+          }
+          return;
+        } else {
+          // continue to local fallback below
+        }
+      } catch(e) { /* fallback to local */ }
+
+      // Local signup: save hashed password and optional avatar
+      if(users[email]){ showMessage('⚠️ อีเมลนี้ถูกใช้แล้ว', 'error'); return; }
+      users[email] = {
+        name: desiredUsername,
+        hash: passwordHash,
+        createdAt: Date.now(),
+        avatar: avatarData || null
+      };
       setUsers(users);
-      const profile = { email, username: name || email.split('@')[0], avatar: avatarData };
-      setCurrentUser(profile);
-      showMessage('🎉 สมัครและเข้าสู่ระบบสำเร็จ กำลังพาไปหน้าแรก...', 'success');
-      setTimeout(()=> location.href = 'home.html', 900);
+      showMessage('🎉 สมัครสำเร็จ! โปรดเข้าสู่ระบบด้วยรหัสที่เพิ่งสร้าง', 'success');
+      // Switch to login and prefill
+      gotoView('viewLogin');
+      document.getElementById('user').value = email;
+      document.getElementById('password').value = '';
+      document.getElementById('password').focus();
+      renderSavedAccounts();
     }
 
     // Open signup view (animation removed)
@@ -563,7 +627,9 @@
       gotoView('viewSignup');
     }
 
-    function logout(){ localStorage.removeItem(STORAGE_KEY_CURRENT); renderAccountBar(); }
+    async function logout(){
+      localStorage.removeItem(STORAGE_KEY_CURRENT); renderAccountBar(); showMessage('ออกจากระบบแล้ว','success');
+    }
 
     function prefillLogin(email){
       const users = getUsers();
@@ -598,16 +664,28 @@
             <div class="actions">
               ${isSessionActive(email)?'<button class="btn-mini" data-act="instant">เข้าสู่ระบบทันที</button>':''}
               <button class="btn-mini" data-act="switch">สลับไป</button>
+              <button class="btn-mini btn-danger" data-act="delete" title="ลบบัญชีนี้">🗑️ ลบ</button>
             </div>`;
           row.querySelectorAll('button').forEach(btn=>{
             btn.addEventListener('click', ()=>{
               const act = btn.getAttribute('data-act');
               if(act==='instant'){
-                setCurrentUser({ email, username: info.name || email.split('@')[0] });
+                setCurrentUser({ email, username: info.name || email.split('@')[0], avatar: info.avatar || null });
                 showMessage('✅ เข้าสู่ระบบด้วยบัญชีที่บันทึกไว้', 'success');
                 setTimeout(()=> location.href='home.html', 700);
               } else if(act==='switch'){
                 prefillLogin(email);
+              } else if(act==='delete') {
+                if(!confirm('ลบบัญชีนี้ออกจากรายการที่บันทึกไว้?')) return;
+                const usersAll = getUsers();
+                delete usersAll[email];
+                setUsers(usersAll);
+                const sessAll = getSessions();
+                if(sessAll[email]) { delete sessAll[email]; setSessions(sessAll); }
+                const cur = getCurrentUser();
+                if(cur && cur.email === email){ localStorage.removeItem(STORAGE_KEY_CURRENT); renderAccountBar(); }
+                showMessage('🗑️ ลบบัญชีแล้ว', 'success');
+                renderSavedAccounts();
               }
             });
           });
@@ -631,13 +709,15 @@
     }
 
     // Init
-    function initAuth(){
+    async function initAuth(){
       // snow
       createSnowflakes();
       window.addEventListener('resize', () => {
         document.getElementById('snowContainer').innerHTML = '';
         createSnowflakes();
       });
+
+      // โหมดออฟไลน์ ไม่ต้องดึงค่าคอนฟิกจากเซิร์ฟเวอร์
 
       // if already logged in
       const me = getCurrentUser();
@@ -651,7 +731,7 @@
       document.getElementById('signupForm').addEventListener('submit', handleSignupSubmit);
   document.getElementById('btnToSignup').addEventListener('click', flipSignup);
       document.getElementById('btnBackToLogin').addEventListener('click', ()=> gotoView('viewLogin'));
-      document.getElementById('btnGoHome').addEventListener('click', ()=> location.href='home.html');
+      document.getElementById('btnGoHome').addEventListener('click', ()=> { location.href='home.html'; });
       document.getElementById('btnLogout').addEventListener('click', ()=> { logout(); showMessage('ออกจากระบบแล้ว', 'success'); });
       document.getElementById('btnSwitch').addEventListener('click', ()=> { gotoView('viewLogin'); renderSavedAccounts(); document.getElementById('savedAccounts').scrollIntoView({behavior:'smooth'}); });
 

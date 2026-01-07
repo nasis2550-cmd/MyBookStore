@@ -110,42 +110,48 @@
     function parseTs(c){ return c.ts || c.timestamp || c.time || new Date().toISOString(); }
 
     async function fetchBookstores(){
+      // Prefer server shops (SQLite), then legacy JSON, then embedded window.bookstores
       try{
-        const r = await fetch('/api/bookstores');
+        const r = await fetch('/api/shops');
         if(r.ok){ const j = await r.json(); const arr = Array.isArray(j)? j : (j.data||[]); if(arr.length) return arr; }
       }catch(e){}
       try{
-        const r2 = await fetch('/data/bookstores.json');
+        const r2 = await fetch('/api/bookstores');
         if(r2.ok){ const j2 = await r2.json(); const arr2 = Array.isArray(j2)? j2 : (j2.data||[]); if(arr2.length) return arr2; }
+      }catch(e){}
+      try{
+        const r3 = await fetch('/data/bookstores.json');
+        if(r3.ok){ const j3 = await r3.json(); const arr3 = Array.isArray(j3)? j3 : (j3.data||[]); if(arr3.length) return arr3; }
       }catch(e){}
       return [];
     }
 
+    const LOCAL_COMMENTS_KEY = 'comments_local';
+    function loadLocalComments(){
+      try { const arr = JSON.parse(localStorage.getItem(LOCAL_COMMENTS_KEY)||'[]'); return Array.isArray(arr)?arr:[]; } catch { return []; }
+    }
+    function saveLocalComments(arr){ localStorage.setItem(LOCAL_COMMENTS_KEY, JSON.stringify(arr)); }
+    function makeLocalId(){ return 'loc_'+Date.now().toString(36)+'_'+Math.random().toString(16).slice(2,8); }
+
     async function fetchAllComments(){
-      // 1) Try /api/comments (object or array)
-      try{
+      let serverComments = [];
+      try {
         const r = await fetch('/api/comments');
         if(r.ok){
-          const json = await r.json();
-          let arr = Array.isArray(json) ? json : (json.data || []);
-          return arr.map((c,idx)=> ({ id: c.id || null, store: parseStore(c), user: parseUser(c), text: c.text || '', ts: parseTs(c), _source:'api' }));
+          const data = await r.json();
+          const arr = Array.isArray(data) ? data : (data.data || []);
+          serverComments = arr.map(c => ({
+            id: c.id || null,
+            store: c.store || c.store_name || c.storeName || c.shop_name || 'ร้านไม่ทราบชื่อ',
+            user: c.user || c.username || 'ผู้ใช้',
+            text: c.text || '',
+            ts: c.ts || c.timestamp || c.time || c.created_at || new Date().toISOString(),
+            origin: 'server'
+          }));
         }
-      }catch(e){}
-      // 2) Fallback from localStorage
-      const out = [];
-      for(let i=0;i<localStorage.length;i++){
-        const k = localStorage.key(i);
-        if(k && (k === 'comments_global' || k.startsWith('comments_'))){
-          let store;
-          if(k === 'comments_global') store = 'ทั่วไป';
-          else store = decodeURIComponent(k.substring('comments_'.length));
-          try{
-            const arr = JSON.parse(localStorage.getItem(k) || '[]');
-            arr.forEach((c,idx)=> out.push({ id: null, store, user: parseUser(c), text: c.text || '', ts: parseTs(c), _source:'local', _localKey:k }));
-          }catch{}
-        }
-      }
-      return out;
+      } catch(e){ /* network failure: ignore, fallback to local only */ }
+      const local = loadLocalComments();
+      return [...serverComments, ...local];
     }
 
     function renderOptionsFromStores(stores, selected){
@@ -157,39 +163,38 @@
     function renderList(items){
       const list = document.getElementById('list');
       if(items.length===0){ list.innerHTML = '<div class="muted">ยังไม่มีคอมเม้นต์</div>'; return; }
-      list.innerHTML = items.map(c=> `
+      list.innerHTML = items.map(c=> {
+        const canDelete = true; // allow local delete always; server delete attempted if id
+        const badge = c.origin==='server' ? '<span class="tag" style="margin-left:6px">จากเซิร์ฟเวอร์</span>' : '<span class="tag" style="margin-left:6px;background:rgba(0,200,120,.25);border-color:rgba(0,200,120,.45)">ออฟไลน์</span>';
+        return `
         <div class="item">
           <div class="row1">
-            <div class="store">${escapeHtml(c.store)}</div>
+            <div class="store">${escapeHtml(c.store)} ${badge}</div>
             <div style="display:flex;align-items:center;gap:8px">
               <div class="meta">โดย ${escapeHtml(c.user)} • ${new Date(c.ts).toLocaleString('th-TH')}</div>
-              <button class="btn" data-del data-id="${c.id??''}" data-store="${encodeURIComponent(c.store)}" data-ts="${encodeURIComponent(c.ts)}" data-text="${encodeURIComponent(c.text)}" style="background:#d9534f">🗑️ ลบ</button>
+              ${canDelete?`<button class="btn" data-del data-id="${c.id??''}" data-origin="${c.origin||'local'}" data-ts="${encodeURIComponent(c.ts)}" style="background:#d9534f">🗑️ ลบ</button>`:''}
             </div>
           </div>
           <div class="text">${escapeHtml(c.text)}</div>
-        </div>
-      `).join('');
+        </div>`;
+      }).join('');
       // wire delete buttons
       list.querySelectorAll('[data-del]')?.forEach(btn=>{
         btn.addEventListener('click', async ()=>{
           const id = btn.getAttribute('data-id');
-          const store = decodeURIComponent(btn.getAttribute('data-store'));
-          const ts = decodeURIComponent(btn.getAttribute('data-ts'));
-          const text = decodeURIComponent(btn.getAttribute('data-text'));
+          const origin = btn.getAttribute('data-origin');
           if(!confirm('ต้องการลบคอมเม้นต์นี้ใช่หรือไม่?')) return;
-          // try API delete if id exists
-          if(id){
-            try{ await fetch(`/api/comments/${id}`, {method:'DELETE'}); }catch(e){}
+          if(origin==='server' && id){
+            try {
+              const r = await fetch(`/api/comments/${id}`, {method:'DELETE'});
+              // ignore failure silently offline
+            } catch(e){ /* offline */ }
+          } else {
+            // local deletion
+            const all = loadLocalComments();
+            const idx = all.findIndex(c=> c.id === id);
+            if(idx>-1){ all.splice(idx,1); saveLocalComments(all); }
           }
-          // also remove from localStorage mirrors
-          const keys = ['comments_global', 'comments_'+encodeURIComponent(store)];
-          keys.forEach(k=>{
-            try{
-              const arr = JSON.parse(localStorage.getItem(k)||'[]');
-              const filtered = arr.filter(c=> !(String(c.text||'')===String(text) && String(parseTs(c))===String(ts)));
-              localStorage.setItem(k, JSON.stringify(filtered));
-            }catch{}
-          });
           await loadAndRender();
         });
       });
@@ -257,38 +262,47 @@
     async function sendComment(){
       const global = document.getElementById('chkGlobal').checked;
       const selectedStore = document.getElementById('storeFilter').value.trim();
-      // If not global and no store chosen, prompt user
       if(!global && !selectedStore){ alert('กรุณาเลือกร้าน หรือเลือก "ความคิดเห็นทั่วไป"'); return; }
       const store = global ? 'ทั่วไป' : selectedStore;
       const box = document.getElementById('newComment');
       const text = (box.value||'').trim();
       if(!text){ alert('กรุณาพิมพ์คอมเม้นต์'); return; }
-      const userObj = (()=>{ try{return JSON.parse(localStorage.getItem('currentUser'));}catch{return null;} })();
-      const user = userObj?.username || 'ผู้ใช้ทั่วไป';
-      const ts = new Date().toISOString();
-      const newC = { store, user, text, ts };
-      let ok = false;
-      try{
-        let r = await fetch('/api/comments', {
-          method:'POST', headers:{'Content-Type':'application/json'},
-          body: JSON.stringify({ store, user, text, ts })
-        });
-        if(!r.ok){
-          r = await fetch('/api/comments', {
-            method:'POST', headers:{'Content-Type':'application/json'},
-            body: JSON.stringify({ store_name:store, username:user, text })
-          });
-        }
-        ok = r.ok;
-      }catch(e){}
-      // write to localStorage anyway
-      const key = global ? 'comments_global' : ('comments_' + encodeURIComponent(store));
-      const arr = (()=>{ try{return JSON.parse(localStorage.getItem(key)||'[]');}catch{return [];} })();
-      arr.push({ user, text, ts });
-      localStorage.setItem(key, JSON.stringify(arr));
-      box.value = '';
+      // server session check
+      let isAuth = false;
+      try {
+        const me = await fetch('/api/me');
+        if(me.ok){ const j = await me.json(); isAuth = !!j.authenticated; }
+      } catch(e) {}
+      if(!isAuth){ alert('กรุณาเข้าสู่ระบบก่อนโพสต์คอมเม้นต์'); location.href='login_red.html'; return; }
+      // attempt to map store -> shop_id
+      let shop_id = null;
+      if(!global && store){
+        try{
+          const shopsRes = await fetch('/api/shops');
+          if(shopsRes.ok){
+            const shops = await shopsRes.json();
+            const found = shops.find(s=> s.name === store);
+            if(found) shop_id = found.id;
+          }
+        }catch{}
+      }
+      let posted = false;
+      // Try server first
+      try {
+        // Backend expects 'text' plus optional shop_id or store_name
+        const payload = shop_id ? { text, shop_id } : { text, store };
+        const r = await fetch('/api/comments', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+        if(r.ok){ posted = true; }
+      } catch(e){ /* offline */ }
+      if(!posted){
+        // save locally
+        const all = loadLocalComments();
+        all.push({ id: makeLocalId(), store, user: 'ผู้ใช้', text, ts: new Date().toISOString(), origin:'local' });
+        saveLocalComments(all);
+      }
+      box.value='';
       await loadAndRender();
-      if(ok) alert('✅ ส่งคอมเม้นต์สำเร็จ'); else alert('✅ บันทึกคอมเม้นต์สำเร็จ (ออฟไลน์)');
+      alert(posted ? '✅ ส่งคอมเม้นต์สำเร็จ (เซิร์ฟเวอร์)' : '✅ ส่งคอมเม้นต์แบบออฟไลน์ (บันทึกในเครื่อง)');
     }
 
     // global state

@@ -1,10 +1,58 @@
 // profile.js - inject small profile widget site-wide after login
 (function(){
-  document.addEventListener('DOMContentLoaded', () => {
+  function readFileAsDataURL(file){
+    return new Promise((resolve, reject)=>{
+      const fr = new FileReader();
+      fr.onload = ()=> resolve(fr.result);
+      fr.onerror = reject;
+      fr.readAsDataURL(file);
+    });
+  }
+
+  function applyAvatar(dataUrl, wrap){
+    try{
+      const cuRaw = localStorage.getItem('currentUser');
+      const cu = cuRaw ? JSON.parse(cuRaw) : null;
+      if(cu){
+        cu.avatar = dataUrl;
+        localStorage.setItem('currentUser', JSON.stringify(cu));
+      }
+      const usersRaw = localStorage.getItem('users');
+      if(usersRaw && cu && cu.email){
+        const users = JSON.parse(usersRaw);
+        if(users[cu.email]){
+          users[cu.email].avatar = dataUrl;
+          localStorage.setItem('users', JSON.stringify(users));
+        }
+      }
+      const imgExisting = wrap.querySelector('.pm-avatar-img');
+      if(imgExisting){
+        imgExisting.src = dataUrl;
+      }else{
+        const spanAvatar = wrap.querySelector('.pm-avatar');
+        if(spanAvatar){
+          const img = document.createElement('img');
+          img.src = dataUrl;
+          img.className='pm-avatar-img';
+          img.alt='avatar';
+          spanAvatar.replaceWith(img);
+        }
+      }
+      alert('✅ เปลี่ยนรูปโปรไฟล์แล้ว');
+    }catch(err){
+      console.error(err);
+      alert('❌ ไม่สามารถบันทึกรูป');
+    }
+  }
+  // โหมดออฟไลน์: อ่านผู้ใช้จาก localStorage เท่านั้น
+  async function resolveUser(){
     const raw = localStorage.getItem('currentUser');
-    if(!raw) return; // not logged in
-    let user; try { user = JSON.parse(raw); } catch { return; }
-    if(!user || !user.username) return;
+    if(!raw) return null;
+    try { const u = JSON.parse(raw); return (u && u.username) ? u : null; } catch { return null; }
+  }
+  document.addEventListener('DOMContentLoaded', async () => {
+    const user = await resolveUser();
+    if(!user) return; // not logged in
 
     // Avoid duplicate injection
     if(document.getElementById('profileMini')) return;
@@ -15,7 +63,7 @@
     const wrap = document.createElement('div');
     wrap.id = 'profileMini';
     wrap.className = 'profile-mini';
-    const initial = (user.username.trim()[0] || 'U').toUpperCase();
+    const initial = (user.username && user.username.trim()[0] || 'U').toUpperCase();
     const avatarHtml = user.avatar ? `<img src="${user.avatar}" class="pm-avatar-img" alt="avatar">` : `<span class="pm-avatar" aria-hidden="true">${initial}</span>`;
     wrap.innerHTML = `
       <button type="button" class="pm-core" aria-label="โปรไฟล์ผู้ใช้">
@@ -44,6 +92,7 @@
       if(!actBtn) return;
       const act = actBtn.getAttribute('data-act');
       if(act === 'logout'){
+        // local-only logout
         localStorage.removeItem('currentUser');
         menu.classList.remove('open');
         location.href = 'login_red.html';
@@ -51,42 +100,34 @@
         // Navigate to comment page (could filter by store later)
         location.href = 'Comment.html';
       } else if(act === 'avatar') {
-        // open file picker
         const fileInput = document.createElement('input');
         fileInput.type = 'file';
         fileInput.accept = 'image/*';
         fileInput.style.display='none';
         document.body.appendChild(fileInput);
-        fileInput.addEventListener('change', () => {
+        fileInput.addEventListener('change', async () => {
           const f = fileInput.files[0];
           if(!f){ fileInput.remove(); return; }
-          openAvatarCrop(f, dataUrl => {
-            try {
-              const cuRaw = localStorage.getItem('currentUser');
-              let cu = cuRaw ? JSON.parse(cuRaw) : null;
-              if(cu){ cu.avatar = dataUrl; localStorage.setItem('currentUser', JSON.stringify(cu)); }
-              const usersRaw = localStorage.getItem('users');
-              if(usersRaw && cu && cu.email){
-                const users = JSON.parse(usersRaw);
-                if(users[cu.email]){ users[cu.email].avatar = dataUrl; localStorage.setItem('users', JSON.stringify(users)); }
-              }
-              const imgExisting = wrap.querySelector('.pm-avatar-img');
-              if(imgExisting){ imgExisting.src = dataUrl; }
-              else {
-                const spanAvatar = wrap.querySelector('.pm-avatar');
-                if(spanAvatar){
-                  const img = document.createElement('img');
-                  img.src = dataUrl; img.className='pm-avatar-img'; img.alt='avatar';
-                  spanAvatar.replaceWith(img);
-                }
-              }
-              alert('✅ เปลี่ยนรูปโปรไฟล์แล้ว');
-            }catch(err){ console.error(err); alert('❌ ไม่สามารถบันทึกรูป'); }
-            fileInput.remove();
-          });
+          try{
+            const dataUrl = await readFileAsDataURL(f);
+            applyAvatar(dataUrl, wrap);
+          }catch(err){
+            console.error(err);
+            alert('❌ ไม่สามารถอ่านไฟล์รูปได้');
+          }
+          fileInput.remove();
         });
         fileInput.click();
       }
     });
+
+    // Hide login button if present
+    const loginBtn = Array.from(document.querySelectorAll('button, a'))
+      .find(el => /เข้าสู่ระบบ/.test(el.textContent) && /login_red\.html/.test(el.getAttribute('onclick')||'') || /login_red\.html/.test(el.getAttribute('href')||''));
+    if(loginBtn){ loginBtn.style.display='none'; }
+
+    // Replace greeting with username if element exists
+    const greetEl = document.getElementById('userGreeting');
+    if(greetEl){ greetEl.textContent = `👋 สวัสดี, ${user.username}!`; }
   });
 })();

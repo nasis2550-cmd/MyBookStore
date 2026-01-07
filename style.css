@@ -149,9 +149,9 @@ header{position:sticky;top:0;background:linear-gradient(90deg,rgba(0,0,0,0.25),t
 
 /* lightweight modal (CSS classes) */
 .overlay-sheet{position:fixed;inset:0;background:rgba(0,0,0,0.55);backdrop-filter:blur(2px);z-index:999;animation:fadeIn .18s ease}
-.modal-panel{position:fixed;left:50%;top:50%;transform:translate(-50%,-46%) scale(.98);opacity:0;width:min(680px,95vw);max-height:85vh;overflow:auto;background:linear-gradient(180deg,rgba(255,255,255,0.06),rgba(255,255,255,0.04));border:1px solid rgba(255,255,255,0.12);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,0.6);z-index:1000;animation:popIn .22s cubic-bezier(.2,.9,.3,1) forwards}
-.modal-head{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid rgba(255,255,255,0.08)}
-.modal-body{padding:14px}
+.modal-panel{position:fixed;left:50%;top:50%;transform:translate(-50%,-46%) scale(.98);opacity:0;width:min(680px,95vw);max-height:85vh;overflow:auto;background:#ffffff;border:1px solid rgba(0,0,0,0.08);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,0.35);z-index:1000;animation:popIn .22s cubic-bezier(.2,.9,.3,1) forwards}
+.modal-head{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-bottom:1px solid rgba(0,0,0,0.06)}
+.modal-body{padding:14px;color:#222}
 .modal-close{background:none;border:0;color:#fff;font-size:22px;cursor:pointer;width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center}
 .modal-actions{display:flex;gap:8px;margin-top:10px}
 @keyframes popIn{to{transform:translate(-50%,-50%) scale(1);opacity:1}}
@@ -517,6 +517,40 @@ header{
   border-radius:9px;
   font-size:12px;
   box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+}
+
+.status-row{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:12px;
+  margin-top:10px;
+}
+.status-pill{
+  padding:6px 12px;
+  border-radius:999px;
+  background:rgba(255,255,255,0.08);
+  font-size:13px;
+  color:#f7f7f7;
+}
+.status-pill.status-ok{background:rgba(56,177,120,0.2);color:#b6ffd9;}
+.status-pill.status-warning{background:rgba(255,193,7,0.22);color:#ffe1a5;}
+.sort-select{
+  color:#fff;
+  border:1px solid rgba(255,255,255,0.25);
+  border-radius:8px;
+  padding:8px 14px;
+  font-family:'Prompt',sans-serif;
+}
+.btn.ghost{
+  background:rgba(255,255,255,0.12);
+  border:1px solid rgba(255,255,255,0.3);
+}
+.btn.ghost:hover{background:rgba(255,255,255,0.2);}
+.image-warning{
+  font-size:12px;
+  color:#ffce83;
+  margin:4px 0 6px;
 }
 .store-card .btn:hover{filter:brightness(1.06)}
 

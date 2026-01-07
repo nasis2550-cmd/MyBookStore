@@ -87,11 +87,11 @@
     btnOk.addEventListener('click', ()=> {
       // export 256x256 square
       const outSize = 256;
-      const out = document.createElement('canvas'); out.width=outSize; out.height=outSize; const octx = out.getContext('2d');
-      const drawW = img.width * scale; const drawH = img.height * scale;
-      const cx = canvas.width/2 + offsetX; const cy = canvas.height/2 + offsetY;
-      const sx = cx - drawW/2; const sy = cy - drawH/2;
-      octx.drawImage(img, sx, sy, drawW, drawH, 0,0,outSize,outSize);
+      const out = document.createElement('canvas');
+      out.width = outSize;
+      out.height = outSize;
+      const octx = out.getContext('2d');
+      octx.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, outSize, outSize);
       try{ cb(out.toDataURL('image/png')); }catch(e){ console.error(e); }
       document.body.removeChild(overlay);
     });
