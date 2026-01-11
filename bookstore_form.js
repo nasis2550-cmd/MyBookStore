@@ -9,6 +9,11 @@
     if(location.protocol === 'file:' || location.origin === 'null'){
       return 'http://localhost:8080';
     }
+    const host = (location.hostname || '').toLowerCase();
+    const port = location.port || '';
+    if((host === 'localhost' || host === '127.0.0.1') && (port === '3000' || port === '3001')){
+      return 'http://127.0.0.1:3001';
+    }
     return '';
   })();
   window.BookstoreAPI = {
@@ -149,8 +154,8 @@
     data.append('image', file);
     setStatus('กำลังอัปโหลดรูป...', 'info');
     const res = await fetch(apiUrl('/api/bookstores/upload'), { method:'POST', body: data });
-    const json = await res.json().catch(()=>({}));
-    if(!res.ok) throw new Error(json.error || 'อัปโหลดรูปไม่สำเร็จ');
+  const json = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(json.message || json.error || json.status || 'อัปโหลดรูปไม่สำเร็จ');
     uploadMeta = json;
   const chosen = json.variants?.large || json.variants?.medium || json.original;
   updatePreview(chosen);
@@ -222,25 +227,33 @@
         setStatus('คะแนนต้องอยู่ระหว่าง 0-5', 'err');
         return;
       }
-      const endpointPath = mode === 'edit' ? `/api/bookstores/${currentStoreId}` : '/api/bookstores';
+    const endpointPath = mode === 'edit' ? `/api/bookstores/${currentStoreId}` : '/api/bookstores';
       const endpoint = apiUrl(endpointPath);
       const method = mode === 'edit' ? 'PUT' : 'POST';
       const headers = { 'Content-Type': 'application/json' };
       if(mode === 'edit' && managerKey) headers['x-manager-key'] = managerKey;
       setStatus('กำลังบันทึก...', 'info');
-      const res = await fetch(endpoint, { method, headers, body: JSON.stringify(payload) });
+      const bodyPayload = { ...payload };
+      if(mode === 'edit' && managerKey){
+        bodyPayload.manager_key = managerKey;
+      }
+      const res = await fetch(endpoint, { method, headers, body: JSON.stringify(bodyPayload) });
       const json = await res.json().catch(()=>({}));
       if(!res.ok){
-        setStatus(json.error || 'บันทึกไม่สำเร็จ', 'err');
+        // support both { error:.. } and { message:.. } shaped responses from different backends
+        setStatus(json.message || json.error || json.status || 'บันทึกไม่สำเร็จ', 'err');
         return;
       }
-      setStatus(mode === 'edit' ? 'อัปเดตร้านเรียบร้อย' : 'เพิ่มร้านสำเร็จ', 'ok');
+      if(mode === 'edit'){
+        setStatus('อัปเดตร้านเรียบร้อย', 'ok');
+      }
       if(mode === 'create'){
         form.reset();
         uploadMeta = null;
         updatePreview('');
         updateLocationPreview();
         localStorage.setItem('new_store_added', Date.now().toString());
+        setStatus('ส่งคำขอเพิ่มร้านแล้ว ระบบจะรอผู้ดูแลอนุมัติ', 'info');
         updateDeleteButtonState();
       } else {
         const shop = json.shop || json;
@@ -257,10 +270,14 @@
     if(!storePicker) return;
     try{
       storePicker.innerHTML = '<option value="">เลือกชื่อร้านเพื่อแก้ไข</option>';
-      const res = await fetch(apiUrl('/api/bookstores?sort=latest'));
+      const res = await fetch(apiUrl('/api/bookstores?sort=latest&status=approved,pending,rejected'));
       const json = await res.json().catch(()=>[]);
       const list = Array.isArray(json) ? json : (json.data || []);
-      storePicker.innerHTML = '<option value="">เลือกชื่อร้านเพื่อแก้ไข</option>' + list.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+      const optionsHtml = list.map(s => {
+        const statusLabel = (s.status && s.status !== 'approved') ? `[${s.status}] ` : '';
+        return `<option value="${s.id}">${statusLabel}${s.name}</option>`;
+      }).join('');
+      storePicker.innerHTML = '<option value="">เลือกชื่อร้านเพื่อแก้ไข</option>' + optionsHtml;
     }catch(e){
       setStatus(explainNetworkError(e) || 'โหลดรายการร้านไม่สำเร็จ', 'err');
     }
@@ -279,8 +296,8 @@
     }
     try{
   const res = await fetch(apiUrl(`/api/bookstores/${id}`));
-      const json = await res.json();
-      if(!res.ok) throw new Error(json.error || 'โหลดข้อมูลร้านไม่สำเร็จ');
+  const json = await res.json();
+  if(!res.ok) throw new Error(json.message || json.error || json.status || 'โหลดข้อมูลร้านไม่สำเร็จ');
       currentStoreId = json.shop?.id || Number(id);
       fillForm(json.shop);
   const variant = json.shop?.image_variants?.find(v=>v.type==='main')?.url;
@@ -314,7 +331,7 @@
     }
     try{
       setStatus('กำลังลบร้าน...', 'info');
-      const res = await fetch(apiUrl(`/api/bookstores/${currentStoreId}`), {
+  const res = await fetch(apiUrl(`/api/bookstores/${currentStoreId}`), {
         method: 'DELETE',
         headers: {
           'Content-Type': 'application/json',
@@ -324,7 +341,7 @@
       });
       const json = await res.json().catch(()=>({}));
       if(!res.ok){
-        setStatus(json.error || 'ลบร้านไม่สำเร็จ', 'err');
+        setStatus(json.message || json.error || json.status || 'ลบร้านไม่สำเร็จ', 'err');
         return;
       }
       setStatus('ลบร้านเรียบร้อย (มีเก็บประวัติ)', 'ok');

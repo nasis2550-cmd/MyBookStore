@@ -6,7 +6,7 @@ This document defines how the application should behave using a single SQLite da
 Use `website.db` as the main SQLite database.
 
 Required tables (created by `schema_website.sql`):
-- `shops`: stores all shop entries parsed from `home.html`.
+- `shops`: stores all shop entries parsed from `index.html`.
 - `users`: stores login credentials (username, email, password hash).
 - `comments`: stores user comments linked to shops and users.
 
@@ -15,9 +15,9 @@ Required tables (created by `schema_website.sql`):
 `users(id, username UNIQUE, email UNIQUE, password_hash, created_at)`
 `comments(id, shop_id FK->shops.id, user_id FK->users.id, content, created_at)`
 
-## 2. Home Page Data Handling (`home.html`)
+## 2. Home Page Data Handling (`index.html`)
 On server startup (`server_sqlite.js`):
-1. Read `home.html`.
+1. Read `index.html`.
 2. Parse all `.store-card` entries.
 3. Extract: name, description (meta text), address, rating, first image `src` if any.
 4. Insert each as a row in `shops` using `INSERT OR IGNORE` to prevent duplicates (unique by name).
@@ -43,7 +43,7 @@ Each comment row includes: `shop_id`, `user_id`, `content`, `created_at`.
 ## 5. Bot Behavior Rules
 On startup:
 - Initialize schema (create tables if missing).
-- Parse and upsert shops from `home.html`.
+- Parse and upsert shops from `index.html`.
 
 On user login:
 - Check credentials via `users` table.
@@ -63,11 +63,11 @@ On shop page/API load:
 2. Copy `.env.example` to `.env` and set `SESSION_SECRET` (and optional `SQLITE_PORT`).
 3. Start server: `npm run start:sqlite` (default port 3001).
 4. Access endpoints: `http://localhost:3001/api/sqlite/...`
-5. Static pages (including `home.html` and `sqlite_viewer.html`) also served from port 3001.
+5. Static pages (including `index.html` and `sqlite_viewer.html`) also served from port 3001.
 
 ## 7. Notes / Extensions
 - For token-based auth, replace sessions with JWT; store tokens client-side and send via `Authorization` header.
-- To avoid reparsing `home.html` on every restart, you could mark a version or last parse timestamp.
+- To avoid reparsing `index.html` on every restart, you could mark a version or last parse timestamp.
 - Add search endpoints later: `GET /api/sqlite/shops/search?q=...`.
 - Add pagination to comments if they grow large.
 
@@ -83,6 +83,6 @@ On shop page/API load:
 - `schema_website.sql`: schema definitions.
 - `website_db.js`: initializes DB and seeds shops.
 - `server_sqlite.js`: Express API + session auth + comments + shops.
-- `home.html`: source for initial shop dataset.
+- `index.html`: source for initial shop dataset.
 
 This fulfills all specified Bot Instructions with a clean separation between MySQL (legacy) and new unified SQLite path.

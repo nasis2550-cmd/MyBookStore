@@ -204,7 +204,7 @@ def migrate_comments_from_json():
         pass
 
 def ensure_schema_upgrades_and_ingest_shops():
-    """Apply incremental schema upgrades (shops table, shop_id column) and ingest shops data from home.html/main.js.
+    """Apply incremental schema upgrades (shops table, shop_id column) and ingest shops data from index.html/main.js.
     Safe to run on every startup."""
     conn = get_db()
     cur = conn.cursor()
@@ -254,6 +254,21 @@ def ensure_schema_upgrades_and_ingest_shops():
                 cur.execute("UPDATE shops SET updated_at = created_at")
             except Exception:
                 pass
+        # Admin workflow columns: status, rejection_reason, approved_at
+        try:
+            if 'status' not in scols:
+                cur.execute("ALTER TABLE shops ADD COLUMN status TEXT NOT NULL DEFAULT 'approved'")
+            if 'rejection_reason' not in scols:
+                cur.execute("ALTER TABLE shops ADD COLUMN rejection_reason TEXT")
+            if 'approved_at' not in scols:
+                cur.execute("ALTER TABLE shops ADD COLUMN approved_at TEXT")
+                # For existing rows, set approved_at to created_at when status is approved
+                try:
+                    cur.execute("UPDATE shops SET approved_at = created_at WHERE status='approved'")
+                except Exception:
+                    pass
+        except Exception:
+            pass
     except Exception:
         pass
     # 3. Add shop_id column to comments if not present
@@ -339,10 +354,10 @@ def ensure_schema_upgrades_and_ingest_shops():
                         shops = []
         except Exception:
             shops = []
-        # Fallback: parse home.html store-card articles (limited fields, no lat/lng)
+    # Fallback: parse index.html store-card articles (limited fields, no lat/lng)
         if not shops:
             try:
-                home_path = os.path.join(HERE, 'home.html')
+                home_path = os.path.join(HERE, 'index.html')
                 if os.path.exists(home_path):
                     with open(home_path, 'r', encoding='utf-8') as f:
                         html = f.read()
@@ -522,7 +537,7 @@ def parse_bookstore_payload(data, partial=False):
     assign_text('description', ['description', 'meta'])
     assign_text('address', ['address', 'location'])
     assign_text('phone', ['phone'])
-    assign_text('hours', ['hours'])
+    assign_text('hours', ['hours', 'open_time'])
     assign_text('category', ['category', 'type'])
     assign_text('tags', ['tags', 'books'])
     assign_text('image_url', ['image_url', 'imageUrl'])
@@ -541,6 +556,9 @@ def serialize_shop_row(row):
     lng = data.get('longitude')
     tags = data.get('tags')
     category = data.get('category') or (tags.split(',')[0].strip() if isinstance(tags, str) and tags.strip() else None)
+    status = (data.get('status') or 'approved')
+    if isinstance(status, str):
+        status = status.lower()
     store = {
         'id': data.get('id'),
         'name': data.get('name'),
@@ -553,6 +571,7 @@ def serialize_shop_row(row):
         'books': tags,
         'phone': data.get('phone'),
         'hours': data.get('hours'),
+        'open_time': data.get('hours'),
         'rating': data.get('rating'),
         'image_url': data.get('image_url'),
         'image_thumb_url': data.get('image_thumb_url'),
@@ -560,10 +579,15 @@ def serialize_shop_row(row):
         'lng': lng,
         'latitude': lat,
         'longitude': lng,
+        'status': status,
         'created_at': data.get('created_at'),
         'updated_at': data.get('updated_at'),
         'position': data.get('position')
     }
+    if data.get('rejection_reason') is not None:
+        store['rejection_reason'] = data.get('rejection_reason')
+    if data.get('approved_at') is not None:
+        store['approved_at'] = data.get('approved_at')
     if data.get('distance_km') is not None:
         store['distance_km'] = data['distance_km']
     return store
@@ -615,11 +639,11 @@ def api_health():
 
 @app.route('/')
 def index():
-    return send_from_directory(HERE, 'home.html')
+    return send_from_directory(HERE, 'index.html')
 
 @app.route('/home')
 def home_page():
-    return send_from_directory(HERE, 'home.html')
+    return send_from_directory(HERE, 'index.html')
 
 @app.route('/hello')
 def hello():
@@ -1128,8 +1152,11 @@ def api_shops():
     conn = get_db()
     try:
         cur = conn.cursor()
-        cur.execute("SELECT id,name,description,address,rating,image_url,category,phone,hours,latitude,longitude,position FROM shops ORDER BY (position IS NULL), position, id")
+        cur.execute("SELECT id,name,description,address,rating,image_url,category,phone,hours,latitude,longitude,position,status,approved_at FROM shops ORDER BY (position IS NULL), position, id")
         rows = [dict(r) for r in cur.fetchall()]
+        # By default only expose approved shops unless caller is admin/manager
+        if not has_manager_access():
+            rows = [r for r in rows if r.get('status') == 'approved' or r.get('status') is None]
         return jsonify(rows)
     finally:
         conn.close()
@@ -1162,12 +1189,17 @@ def api_shops_create():
         lng = float(lng) if lng is not None and str(lng).strip()!='' else None
     except Exception:
         lng = None
+    # if caller is admin/manager allow immediate approved, otherwise mark pending
+    status = 'approved' if has_manager_access(request.get_json(silent=True) or {}) else 'pending'
+    approved_at = None
+    if status == 'approved':
+        approved_at = datetime.utcnow().isoformat()
     conn = get_db()
     try:
         cur = conn.cursor()
-        cur.execute('''INSERT INTO shops (name, description, address, rating, image_url, category, phone, hours, latitude, longitude, position)
-                        VALUES (?,?,?,?,?,?,?,?,?,?,?)''',
-                    (name, description, address, rating, image_url, category, phone, hours, lat, lng, None))
+        cur.execute('''INSERT INTO shops (name, description, address, rating, image_url, category, phone, hours, latitude, longitude, position, status, approved_at)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+                    (name, description, address, rating, image_url, category, phone, hours, lat, lng, None, status, approved_at))
         new_id = cur.lastrowid
         try:
             cur.execute('UPDATE shops SET position=? WHERE id=? AND position IS NULL', (new_id, new_id))
@@ -1286,6 +1318,45 @@ def api_shops_reorder():
     finally:
         conn.close()
 
+
+# -------- Admin approve/reject endpoints --------
+@app.route('/api/admin/pending_shops', methods=['GET'])
+def api_admin_pending_shops():
+    if not has_manager_access():
+        return jsonify({'status':'error','message':'forbidden'}), 403
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT * FROM shops WHERE status='pending' ORDER BY created_at ASC")
+        rows = [serialize_shop_row(dict(r)) for r in cur.fetchall()]
+        for row in rows:
+            row['image_variants'] = build_image_variants(row)
+        return jsonify({'status':'success', 'pending': rows})
+    finally:
+        conn.close()
+
+
+@app.route('/api/admin/shops/<int:shop_id>/approve', methods=['POST'])
+def api_admin_approve_shop(shop_id):
+    if not has_manager_access():
+        return jsonify({'status':'error','message':'forbidden'}), 403
+    shop, error, code = _update_shop_status(shop_id, 'approved')
+    if code != 200:
+        return jsonify({'status':'error','message': error or 'unable to update'}), code
+    return jsonify({'status':'success','shop': shop})
+
+
+@app.route('/api/admin/shops/<int:shop_id>/reject', methods=['POST'])
+def api_admin_reject_shop(shop_id):
+    if not has_manager_access():
+        return jsonify({'status':'error','message':'forbidden'}), 403
+    payload = request.get_json(silent=True) or {}
+    reason = (payload.get('reason') or '').strip() or None
+    shop, error, code = _update_shop_status(shop_id, 'rejected', reason)
+    if code != 200:
+        return jsonify({'status':'error','message': error or 'unable to update'}), code
+    return jsonify({'status':'success','shop': shop})
+
 # -------- Stores CRUD --------
 def _ensure_store_ids():
     global bookstores
@@ -1298,9 +1369,79 @@ def _ensure_store_ids():
             changed = True
     if changed:
         save_json(BOOKSTORES_F, bookstores)
+
+def _update_shop_status(shop_id, target_status, reason=None):
+    target = (target_status or '').lower()
+    if target not in {'approved', 'rejected', 'pending'}:
+        return None, 'unsupported status', 400
+    if target == 'rejected':
+        conn = get_db()
+        snapshot = None
+        try:
+            cur = conn.cursor()
+            cur.execute('SELECT * FROM shops WHERE id=?', (shop_id,))
+            existing = cur.fetchone()
+            if not existing:
+                return None, 'not found', 404
+            snapshot = serialize_shop_row(existing)
+            if snapshot is None:
+                snapshot = {'id': shop_id}
+            if reason:
+                snapshot['rejection_reason'] = reason
+            cur.execute('DELETE FROM shops WHERE id=?', (shop_id,))
+            conn.commit()
+        finally:
+            conn.close()
+        entry = dict(snapshot)
+        entry['deleted_at'] = datetime.utcnow().isoformat()
+        if reason:
+            entry['rejection_reason'] = reason
+        actor = current_user()
+        entry['deleted_by'] = {
+            'id': actor['id'],
+            'username': actor.get('username')
+        } if actor else {'username': 'manager-key'}
+        deleted_log = load_json(DELETED_SHOPS_F, [])
+        deleted_log.append(entry)
+        if len(deleted_log) > 500:
+            deleted_log = deleted_log[-500:]
+        save_json(DELETED_SHOPS_F, deleted_log)
+        snapshot['status'] = 'deleted'
+        snapshot['deleted'] = True
+        snapshot['image_variants'] = build_image_variants(snapshot)
+        refresh_bookstore_cache_from_db()
+        return snapshot, None, 200
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute('SELECT * FROM shops WHERE id=?', (shop_id,))
+        existing = cur.fetchone()
+        if not existing:
+            return None, 'not found', 404
+        if target == 'approved':
+            cur.execute("UPDATE shops SET status='approved', rejection_reason=NULL, approved_at=datetime('now'), updated_at=datetime('now') WHERE id=?", (shop_id,))
+        else:  # pending reset
+            cur.execute("UPDATE shops SET status='pending', rejection_reason=NULL, approved_at=NULL, updated_at=datetime('now') WHERE id=?", (shop_id,))
+        conn.commit()
+        cur.execute('SELECT * FROM shops WHERE id=?', (shop_id,))
+        updated = cur.fetchone()
+        shop = serialize_shop_row(updated)
+        shop['image_variants'] = build_image_variants(shop)
+    finally:
+        conn.close()
+    refresh_bookstore_cache_from_db()
+    return shop, None, 200
+
 @app.route('/api/bookstores', methods=['GET', 'POST'])
 def api_bookstores():
     if request.method == 'GET':
+        args = request.args
+        status_param = args.get('status')
+        status_filters = None
+        if status_param:
+            status_filters = {s.strip().lower() for s in str(status_param).split(',') if s.strip()}
+            if not status_filters:
+                status_filters = None
         conn = get_db()
         try:
             cur = conn.cursor()
@@ -1310,7 +1451,13 @@ def api_bookstores():
             conn.close()
         if not rows:
             _ensure_store_ids()
-            return jsonify({'status':'success','count':len(bookstores),'data':bookstores})
+            rows = []
+            for item in bookstores:
+                entry = dict(item)
+                entry.setdefault('status', 'approved')
+                rows.append(entry)
+        if status_filters:
+            rows = [r for r in rows if (str(r.get('status') or 'approved').lower()) in status_filters]
         args = request.args
         sort_key = (args.get('sort') or '').lower()
         lat_param = args.get('lat') or args.get('latitude')
@@ -1376,8 +1523,8 @@ def api_bookstores():
     try:
         cur = conn.cursor()
         now_ts = datetime.utcnow().isoformat(sep=' ', timespec='seconds')
-        cur.execute('''INSERT INTO shops (name, description, address, rating, image_url, category, phone, hours, latitude, longitude, tags, image_thumb_url, updated_at)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+        cur.execute('''INSERT INTO shops (name, description, address, rating, image_url, category, phone, hours, latitude, longitude, tags, image_thumb_url, status, approved_at, rejection_reason, updated_at)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''',
                     (
                         payload.get('name'),
                         payload.get('description'),
@@ -1391,6 +1538,9 @@ def api_bookstores():
                         payload.get('longitude'),
                         payload.get('tags'),
                         payload.get('image_thumb_url'),
+                        'pending',
+                        None,
+                        None,
                         now_ts
                     ))
         new_id = cur.lastrowid
@@ -1410,6 +1560,32 @@ def api_bookstores():
     shop['image_variants'] = build_image_variants(shop)
     refresh_bookstore_cache_from_db()
     return jsonify({'status':'success','shop': shop}), 201
+
+
+@app.route('/api/bookstores/<int:store_id>/approve', methods=['PUT'])
+def api_bookstore_approve(store_id):
+    payload = request.get_json(silent=True) or {}
+    if not has_manager_access(payload):
+        return jsonify({'status':'error','message':'manager key required'}), 403
+    shop, error, code = _update_shop_status(store_id, 'approved')
+    if code != 200:
+        return jsonify({'status':'error','message': error or 'unable to update'}), code
+    return jsonify({'status':'success','shop': shop})
+
+
+@app.route('/api/bookstores/<int:store_id>/reject', methods=['DELETE'])
+def api_bookstore_reject(store_id):
+    payload = request.get_json(silent=True) or {}
+    if not has_manager_access(payload):
+        return jsonify({'status':'error','message':'manager key required'}), 403
+    reason = (payload.get('reason') or '').strip() or None
+    shop, error, code = _update_shop_status(store_id, 'rejected', reason)
+    if code != 200:
+        return jsonify({'status':'error','message': error or 'unable to update'}), code
+    response = {'status': 'success', 'deleted': True}
+    if shop:
+        response['shop'] = shop
+    return jsonify(response)
 
 @app.route('/api/bookstores/deleted', methods=['GET'])
 def api_bookstores_deleted():

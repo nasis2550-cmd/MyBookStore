@@ -14,6 +14,10 @@ CREATE TABLE IF NOT EXISTS shops (
   rating REAL,
   image_url TEXT,
   image_thumb_url TEXT,
+  position INTEGER,
+  status TEXT NOT NULL DEFAULT 'approved',
+  rejection_reason TEXT,
+  approved_at DATETIME,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Admin - การอนุมัติ</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="container">
+    <h1>หน้าผู้ดูแล</h1>
+    <p>สวัสดี {{ session.username }} (<a href="/logout">ออก</a>)</p>
+
+    <section>
+      <h2>ร้านที่รอการอนุมัติ</h2>
+      {% if shops %}
+        <ul>
+          {% for s in shops %}
+            <li>
+              <strong>{{ s.name }}</strong> โดย {{ s.owner }}<br>
+              <form method="post" action="/admin/approve_shop/{{ s.id }}" style="display:inline">
+                <button type="submit">อนุมัติ</button>
+              </form>
+              <form method="post" action="/admin/reject_shop/{{ s.id }}" style="display:inline;margin-left:8px">
+                <label style="display:block;margin-top:6px">เหตุผล (ถ้าจะปฏิเสธ):</label>
+                <textarea name="reason" placeholder="หมายเหตุ/เหตุผลที่ปฏิเสธ" style="width:320px;min-height:56px"></textarea>
+                <div><button type="submit">ปฏิเสธ</button></div>
+              </form>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}<p>ไม่มีรายการ</p>{% endif %}
+    </section>
+
+    <section>
+      <h2>คอมเมนต์ที่รอการอนุมัติ</h2>
+      {% if comments %}
+        <ul>
+        {% for c in comments %}
+          <li>
+            <strong>{{ c.user }}</strong> ในร้าน {{ c.shop_name }}: {{ c.comment }}<br>
+            <form method="post" action="/admin/approve_comment/{{ c.id }}" style="display:inline"><button type="submit">อนุมัติ</button></form>
+            <form method="post" action="/admin/reject_comment/{{ c.id }}" style="display:inline"><button type="submit">ปฏิเสธ</button></form>
+          </li>
+        {% endfor %}
+        </ul>
+      {% else %}<p>ไม่มีรายการ</p>{% endif %}
+    </section>
+
+    <p><a href="/">ไปที่หน้าเว็บ</a></p>
+  </main>
+</body>
+</html>

@@ -9,7 +9,6 @@ Interactive bookstore discovery site for Nonthaburi Province, Thailand. Recently
 - 🧩 **Advanced Card Grid** — Dense CSS Grid with adaptive wide/tall/featured variations
 - ✨ **Subtle Animations** — Intersection fade/slide, glass + neumorphism depth, optional shimmer
 - 🔍 **Real-time Search & Filter** — Debounced search across name, books, location
-- 🧑‍💼 **Admin Add/Edit Console** — Dedicated `add_bookstore.html` & `edit_bookstore.html` flows with location autofill, upload preview, and manager-key security.
 - 🖼️ **Sharp Image Pipeline** — `/api/bookstores/upload` resizes every upload (lg/md/sm WebP) so cards always have responsive thumbnails.
 - 🏷️ **Category & Size Filters** — Buttons toggle active state; summary auto-updates
 - 💬 **Per‑Store & Global Comments** — Post comments tied to a store or mark as “ทั่วไป” (global)
@@ -76,7 +75,7 @@ http://localhost:5000
 
 ```
 project/
-├── home.html              # Main page (hero, filter bar, store grid)
+├── index.html             # Main page (hero, filter bar, store grid)
 ├── Comment.html           # Comments UI (store + global mode)
 ├── style.css              # Theme styles (bookstore + legacy), grid, animations
 ├── main.js                # Rendering, filtering, variation logic, comments
@@ -99,8 +98,8 @@ The Node server (`server_sqlite.js`) now owns auth + comments; Flask portion rem
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
-| `/` | GET | Serve home.html |
-| `/home` | GET | Serve home.html |
+| `/` | GET | Serve index.html |
+| `/home` | GET | Serve index.html |
 | `/api/bookstores` | GET | Get all bookstores (JSON array) |
 | `/api/bookstores` | POST | Create a new bookstore (requires name + lat/lng; auto provisions session) |
 | `/api/bookstores/:id` | PUT | Update a bookstore (requires admin session or `x-manager-key`) |
@@ -129,8 +128,7 @@ The Node server (`server_sqlite.js`) now owns auth + comments; Flask portion rem
 ### Admin workflow & manager key
 
 - `add_bookstore.html` — Use this page to register new shops. The form captures contact info, tags, precise coordinates, and pushes images through the upload endpoint. Location autofill uses `navigator.geolocation` and shows status inline.
-- `edit_bookstore.html` — Select an existing shop, paste the manager key, tweak any field, optionally upload a new hero image, then submit. The manager key is stored in `sessionStorage` so you only paste it once per browser session.
-- `MANAGER_KEY` env var — Set `MANAGER_KEY=my-secret` before launching `server_sqlite.js` to override the default `dev-manager`. Every `PUT`/`DELETE` must include this key via the header `x-manager-key` (the edit form sets it automatically).
+- `MANAGER_KEY` env var — Set `MANAGER_KEY=my-secret` before launching `server_sqlite.js` to override the default `dev-manager`. Every protected admin action (approve/reject/update/delete) must include this key via the header `x-manager-key` (the admin UI stores it in `sessionStorage`).
 - Image health — After upload the backend stores files in `images/uploads/` and creates `-lg`, `-md`, `-sm` WebP variants. Cards prefer `image_url` (medium) and fall back to the thumbnail if the main image fails.
 - Quick DB sanity check — Open `sqlite_viewer.html`, point it at `website.db`, inspect the `shops` table to confirm new rows/columns. The schema is also documented in `schema_website.sql`.
 
@@ -167,7 +165,7 @@ Notes:
 The site uses a test Google Maps API key. **For production, replace it with your own:**
 
 1. Get a key from [Google Cloud Console](https://console.cloud.google.com/)
-2. Open `home.html` and find the line:
+2. Open `index.html` and find the line:
 
 ```html
 <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyBGf_fqp0K88MfZ51RNeGBrqFUWLJ5VJHM&libraries=places" defer></script>
@@ -182,7 +180,7 @@ The site uses a test Google Maps API key. **For production, replace it with your
 $env:GOOGLE_MAPS_API_KEY = "YOUR_KEY_HERE"
 ```
 
-Then update `home.html` to load from the environment (requires a small backend change).
+Then update `index.html` to load from the environment (requires a small backend change).
 
 ## Data Files
 
@@ -228,7 +226,7 @@ Legacy JSON comments (if present) are migrated into SQLite automatically on firs
 
 - **Switch Theme**: Ensure `<body class="bookstore">` for parchment style. Remove the class to fall back to legacy (Christmas) styling.
 - **Colors / Accents**: Edit bookstore theme variables section in `style.css` (`--paper-bg`, `--ink`, `--accent-grad`).
-- **Filter Bar**: Modify the unified `.filter-bar` button set in `home.html`.
+- **Filter Bar**: Modify the unified `.filter-bar` button set in `index.html`.
 - **Card Variations**: Logic in `main.js` may assign classes `card--wide`, `card--tall`, `card--featured` based on rating or rules.
 - **Exclude Featured Shine**: Update the exclusion set in `main.js` if you re-enable shine effects.
 - **Add Stores**: Extend `data/bookstores.json` and optionally augment client fallback array.
@@ -275,7 +273,7 @@ C:\Users\<YourUsername>\AppData\Local\Programs\Python\Python311\python.exe app.p
 
 ### 403 "Manager key required"
 
-**Solution**: ตั้งตัวแปรสภาพแวดล้อม `MANAGER_KEY` แล้วรีสตาร์ตเซิร์ฟเวอร์ (เริ่มต้นคือ `dev-manager`). ใน `edit_bookstore.html` กรอกคีย์ในช่อง Manager Key หน้าฟอร์มจะส่ง `x-manager-key` ให้โดยอัตโนมัติ. ถ้าเรียก API ผ่าน Postman/CLI ให้ใส่ header เดียวกันหรือส่ง `manager_key` ใน body/query.
+**Solution**: ตั้งตัวแปรสภาพแวดล้อม `MANAGER_KEY` แล้วรีสตาร์ตเซิร์ฟเวอร์ (เริ่มต้นคือ `dev-manager`). ในหน้าแอดมิน (เช่น `add_bookstore.html` หรือ `admin.html`) กรอกคีย์ในช่อง Manager Key แล้วระบบจะส่ง `x-manager-key` ให้อัตโนมัติ. ถ้าเรียก API ผ่าน Postman/CLI ให้ใส่ header เดียวกันหรือส่ง `manager_key` ใน body/query.
 
 ## Browser Support
 

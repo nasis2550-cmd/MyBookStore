@@ -74,8 +74,8 @@ function requireManager(req, res, next){
 function slugify(input){
   return (input || '')
     .toString()
-      .normalize('NFKD')
-      .replace(/[^\u0000-\u0E7F\w\s-]/g,'') // keep Thai letters too
+    .normalize('NFKD')
+    .replace(/[^\u0000-\u0E7F\w\s-]/g,'')
     .trim()
     .replace(/\s+/g,'-')
     .replace(/-+/g,'-')
@@ -83,6 +83,56 @@ function slugify(input){
     .toLowerCase() || 'image';
 }
 
+
+app.put([
+  '/api/sqlite/bookstores/:id/approve',
+  '/api/bookstores/:id/approve',
+  '/api/sqlite/shops/:id/approve',
+  '/api/shops/:id/approve'
+], requireManager, (req,res)=>{
+  const { id } = req.params;
+  const db = getDb();
+  db.get('SELECT id FROM shops WHERE id = ?', [id], (err,row)=>{
+    if(err){ db.close(); return res.status(500).json({ error:'Server error' }); }
+    if(!row){ db.close(); return res.status(404).json({ error:'Not found' }); }
+    const nowIso = new Date().toISOString();
+    const stmt = db.prepare("UPDATE shops SET status='approved', rejection_reason=NULL, approved_at=?, updated_at=CURRENT_TIMESTAMP WHERE id = ?");
+    stmt.run(nowIso, id, function(uErr){
+      stmt.finalize();
+      if(uErr){ console.error(uErr); db.close(); return res.status(500).json({ error:'Server error' }); }
+      db.get('SELECT id, name, description, address, phone, hours, tags, rating, latitude, longitude, image_url, image_thumb_url, position, status, rejection_reason, approved_at, created_at, updated_at FROM shops WHERE id = ?', [id], (e2,row2)=>{
+        db.close();
+        if(e2||!row2) return res.status(500).json({ error:'Server error' });
+        res.json({ message:'approved', shop: formatShop(row2) });
+      });
+    });
+  });
+});
+
+app.delete([
+  '/api/sqlite/bookstores/:id/reject',
+  '/api/bookstores/:id/reject',
+  '/api/sqlite/shops/:id/reject',
+  '/api/shops/:id/reject'
+], requireManager, (req,res)=>{
+  const { id } = req.params;
+  const reason = sanitizeText((req.body && req.body.reason) || '', 500);
+  const db = getDb();
+  db.get('SELECT id FROM shops WHERE id = ?', [id], (err,row)=>{
+    if(err){ db.close(); return res.status(500).json({ error:'Server error' }); }
+    if(!row){ db.close(); return res.status(404).json({ error:'Not found' }); }
+    const stmt = db.prepare("UPDATE shops SET status='rejected', rejection_reason=?, approved_at=NULL, updated_at=CURRENT_TIMESTAMP WHERE id = ?");
+    stmt.run(reason || null, id, function(uErr){
+      stmt.finalize();
+      if(uErr){ console.error(uErr); db.close(); return res.status(500).json({ error:'Server error' }); }
+      db.get('SELECT id, name, description, address, phone, hours, tags, rating, latitude, longitude, image_url, image_thumb_url, position, status, rejection_reason, approved_at, created_at, updated_at FROM shops WHERE id = ?', [id], (e2,row2)=>{
+        db.close();
+        if(e2||!row2) return res.status(500).json({ error:'Server error' });
+        res.json({ message:'rejected', shop: formatShop(row2) });
+      });
+    });
+  });
+});
 function sanitizeText(value, max = 1000){
   if(value === undefined || value === null) return null;
   const str = String(value).trim();
@@ -140,6 +190,10 @@ function formatShop(row){
     longitude: row.longitude !== null ? Number(row.longitude) : null,
     image_url: row.image_url,
     image_thumb_url: row.image_thumb_url,
+    position: row.position,
+    status: row.status || 'approved',
+    rejection_reason: row.rejection_reason || null,
+    approved_at: row.approved_at || null,
     created_at: row.created_at,
     updated_at: row.updated_at,
     distance_km: row.distance_km ?? null
@@ -473,12 +527,23 @@ app.get([
 
   const db = getDb();
   db.all(
-    'SELECT id, name, description, address, phone, hours, tags, rating, latitude, longitude, image_url, image_thumb_url, created_at, updated_at FROM shops',
+    'SELECT id, name, description, address, phone, hours, tags, rating, latitude, longitude, image_url, image_thumb_url, position, status, rejection_reason, approved_at, created_at, updated_at FROM shops',
     [],
     (err, rows) => {
       db.close();
       if (err) { console.error(err); return res.status(500).json({ error: 'Server error' }); }
       let list = rows.map(formatShop);
+      const statusParam = req.query.status;
+      let filters = null;
+      if(statusParam === undefined){
+        filters = ['approved'];
+      } else if(statusParam){
+        filters = statusParam.toString().split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+        if(filters.includes('all')) filters = null;
+      }
+      if(filters && filters.length){
+        list = list.filter(item => filters.includes(String(item.status || 'approved').toLowerCase()));
+      }
       if(validCoords){
         list = list.map(row => ({
           ...row,
@@ -523,11 +588,28 @@ app.get(['/api/sqlite/bookstores/nearby','/api/bookstores/nearby'], (req,res)=>{
   }
   const radius = req.query.radius ? parseFloat(req.query.radius) : 10;
   const db = getDb();
-  db.all('SELECT id, name, description, address, phone, hours, tags, rating, latitude, longitude, image_url, image_thumb_url, created_at, updated_at FROM shops', [], (err, rows)=>{
+  db.all('SELECT id, name, description, address, phone, hours, tags, rating, latitude, longitude, image_url, image_thumb_url, position, status, rejection_reason, approved_at, created_at, updated_at FROM shops', [], (err, rows)=>{
     db.close();
     if(err){ console.error(err); return res.status(500).json({ error:'Server error' }); }
+    const statusParam = req.query.status;
+    let statusFilters = null;
+    if(statusParam === undefined){
+      statusFilters = ['approved'];
+    } else if(statusParam){
+      statusFilters = statusParam.toString().split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
+      if(statusFilters.includes('all')) statusFilters = null;
+    }
     const within = rows
       .map(formatShop)
+      .filter(row => {
+        if(statusFilters === null){
+          return true;
+        }
+        if(statusFilters.length === 0){
+          return String(row.status || 'approved').toLowerCase() === 'approved';
+        }
+        return statusFilters.includes(String(row.status || 'approved').toLowerCase());
+      })
       .map(row => ({...row, distance_km: row.latitude !== null && row.longitude !== null ? haversineKm(lat, lng, row.latitude, row.longitude) : null}))
       .filter(row => typeof row.distance_km === 'number' && (Number.isNaN(radius) || radius <= 0 || row.distance_km <= radius))
       .sort((a,b)=> a.distance_km - b.distance_km);
@@ -555,7 +637,10 @@ app.post([
     longitude: data.longitude ?? null,
     rating: data.rating ?? null,
     image_url: data.image_url ?? null,
-    image_thumb_url: data.image_thumb_url ?? null
+    image_thumb_url: data.image_thumb_url ?? null,
+    status: 'pending',
+    rejection_reason: null,
+    approved_at: null
   };
   const usernameHint = (req.body && (req.body.username || req.body.user)) || 'guest';
 
@@ -586,7 +671,7 @@ app.post([
 
   ensureUser.then(()=>{
     const db = getDb();
-    const stmt = db.prepare('INSERT INTO shops (name, description, address, phone, hours, tags, latitude, longitude, rating, image_url, image_thumb_url) VALUES (?,?,?,?,?,?,?,?,?,?,?)');
+    const stmt = db.prepare('INSERT INTO shops (name, description, address, phone, hours, tags, latitude, longitude, rating, image_url, image_thumb_url, status, rejection_reason, approved_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)');
     stmt.run(
       payload.name,
       payload.description,
@@ -599,6 +684,9 @@ app.post([
       payload.rating,
       payload.image_url,
       payload.image_thumb_url,
+      payload.status,
+      payload.rejection_reason,
+      payload.approved_at,
       function(err){
         stmt.finalize();
         if(err){
@@ -607,7 +695,9 @@ app.post([
           console.error(err); return res.status(500).json({ error:'Server error' });
         }
         const newId = this.lastID;
-        db.get('SELECT id, name, description, address, phone, hours, tags, rating, latitude, longitude, image_url, image_thumb_url, created_at, updated_at FROM shops WHERE id = ?', [newId], (e2,row)=>{
+        const positionStmt = db.prepare('UPDATE shops SET position = ? WHERE id = ? AND position IS NULL');
+        positionStmt.run(newId, newId, ()=> positionStmt.finalize());
+        db.get('SELECT id, name, description, address, phone, hours, tags, rating, latitude, longitude, image_url, image_thumb_url, position, status, rejection_reason, approved_at, created_at, updated_at FROM shops WHERE id = ?', [newId], (e2,row)=>{
           db.close();
           if(e2 || !row) return res.status(500).json({ error:'Server error' });
           res.json(formatShop(row));
@@ -671,7 +761,7 @@ app.put([
         if(/UNIQUE/.test(err.message)){ db.close(); return res.status(409).json({ error:'Name exists' }); }
         console.error(err); db.close(); return res.status(500).json({ error:'Server error' });
       }
-      db.get('SELECT id, name, description, address, phone, hours, tags, rating, latitude, longitude, image_url, image_thumb_url, created_at, updated_at FROM shops WHERE id = ?', [id], (e2,row2)=>{
+      db.get('SELECT id, name, description, address, phone, hours, tags, rating, latitude, longitude, image_url, image_thumb_url, position, status, rejection_reason, approved_at, created_at, updated_at FROM shops WHERE id = ?', [id], (e2,row2)=>{
         db.close();
         if(e2||!row2) return res.status(500).json({ error:'Server error' });
         res.json(formatShop(row2));
@@ -707,7 +797,7 @@ app.get([
 ], (req, res) => {
   const { id } = req.params;
   const db = getDb();
-  db.get('SELECT id, name, description, address, phone, hours, tags, rating, latitude, longitude, image_url, image_thumb_url, created_at, updated_at FROM shops WHERE id = ?', [id], (err, shop) => {
+  db.get('SELECT id, name, description, address, phone, hours, tags, rating, latitude, longitude, image_url, image_thumb_url, position, status, rejection_reason, approved_at, created_at, updated_at FROM shops WHERE id = ?', [id], (err, shop) => {
     if (err) { console.error(err); db.close(); return res.status(500).json({ error: 'Server error' }); }
     if (!shop) { db.close(); return res.status(404).json({ error: 'Shop not found' }); }
     const formatted = formatShop(shop);
@@ -926,12 +1016,31 @@ app.get(['/api/sqlite/inputs','/api/inputs'], (req,res)=>{
   res.json([]);
 });
 
+// Helpful root and API index routes to avoid "Cannot GET /" in the browser
+app.get('/', (req, res) => {
+  // Redirect to the shipped static home page if present
+  return res.redirect('/index.html');
+});
+
+app.get('/api', (req, res) => {
+  res.json({
+    message: 'SQLite API server',
+    endpoints: {
+      list_shops: '/api/bookstores',
+      get_shop: '/api/bookstores/:id',
+      create_shop: { method: 'POST', path: '/api/bookstores' },
+      upload_image: { method: 'POST', path: '/api/bookstores/upload' },
+      comments: '/api/comments'
+    }
+  });
+});
+
 app.listen(PORT, () => {
   console.log('==============================================');
   console.log(`SQLite server running at http://localhost:${PORT}`);
   console.log('Open pages via the server (not file:///):');
   console.log(`  - Admin:   http://localhost:${PORT}/admin.html`);
-  console.log(`  - Home:    http://localhost:${PORT}/home.html`);
+  console.log(`  - Home:    http://localhost:${PORT}/index.html`);
   console.log(`  - Comments:http://localhost:${PORT}/Comment.html`);
   console.log('APIs:');
   console.log(`  GET  /api/shops        -> list shops`);

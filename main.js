@@ -9,6 +9,11 @@
     if(RUNNING_FROM_FILE){
       return { value: 'http://localhost:8080', source: 'file-default' };
     }
+    const host = (location.hostname || '').toLowerCase();
+    const port = location.port || '';
+    if((host === 'localhost' || host === '127.0.0.1') && (port === '3000' || port === '3001')){
+      return { value: 'http://127.0.0.1:3001', source: 'dev-default' };
+    }
     return { value: '', source: 'none' };
   })();
 
@@ -143,6 +148,20 @@
   const imageErrorLog = new Set();
   let currentSortKey = 'featured';
   window.userLocation = window.userLocation || null;
+  let userLocationSource = window.userLocation ? 'manual' : 'none';
+  let manualLocationModal = null;
+  let manualLocationMap = null;
+  let manualLocationMarker = null;
+
+  if(!window.userLocation){
+    try{
+      const saved = JSON.parse(localStorage.getItem('bookstore_manual_location') || 'null');
+      if(saved && Number.isFinite(saved.lat) && Number.isFinite(saved.lng)){
+        window.userLocation = { lat: saved.lat, lng: saved.lng };
+        userLocationSource = 'manual';
+      }
+    }catch(e){}
+  }
 
   async function fetchBookstores(options = {}){
     const params = new URLSearchParams();
@@ -152,8 +171,12 @@
       params.set('lng', options.lng);
       if(options.radius) params.set('radius', options.radius);
     }
-  let base = [];
-  const endpoint = params.toString() ? apiUrl(`/api/bookstores?${params}`) : apiUrl('/api/bookstores');
+    const statusFilter = options.status !== undefined ? options.status : 'approved';
+    if(statusFilter){
+      params.set('status', statusFilter);
+    }
+    let base = [];
+    const endpoint = params.toString() ? apiUrl(`/api/bookstores?${params}`) : apiUrl('/api/bookstores');
     try {
       const rs = await fetch(endpoint);
       if(rs.ok){
@@ -170,7 +193,8 @@
     } catch(e) {}
     if(base.length === 0){
       try {
-        const fallbackRs = await fetch(apiUrl('/api/shops'));
+        const fallbackPath = statusFilter ? `/api/bookstores?status=${encodeURIComponent(statusFilter)}` : '/api/bookstores';
+        const fallbackRs = await fetch(apiUrl(fallbackPath));
         if(fallbackRs.ok){
           const js = await fallbackRs.json();
           const arr = Array.isArray(js) ? js : (js.data || []);
@@ -192,6 +216,12 @@
           base = Array.isArray(j2) ? j2 : (j2.data || []);
         }
       } catch(e) {}
+    }
+    if(statusFilter){
+      const normalizedStatuses = statusFilter.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+      if(normalizedStatuses.length){
+        base = base.filter(s => normalizedStatuses.includes(String(s.status || 'approved').toLowerCase()));
+      }
     }
     if(base.length === 0){ base = FALLBACK_STORES.slice(); }
 
@@ -283,6 +313,12 @@
         el.classList.remove('status-warning');
         el.classList.add('status-ok');
         break;
+      case 'manual':
+        if(coords){ text = `✅ ใช้ตำแหน่งที่กำหนดเอง (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})`; }
+        else text = '✅ ใช้ตำแหน่งที่กำหนดเอง';
+        el.classList.remove('status-warning');
+        el.classList.add('status-ok');
+        break;
       case 'denied':
         text = '⚠️ ปฏิเสธการแชร์ตำแหน่ง — ตรวจสอบการตั้งค่าเบราว์เซอร์';
         el.classList.add('status-warning');
@@ -301,13 +337,23 @@
   }
 
   function initGeoPanel(){
+    if(window.userLocation && userLocationSource === 'manual'){
+      updateGeoStatus('manual', window.userLocation);
+    }
     if(!navigator.geolocation){ updateGeoStatus('unsupported'); return; }
     if(navigator.permissions && navigator.permissions.query){
       navigator.permissions.query({ name:'geolocation' }).then(result => {
-        updateGeoStatus(result.state);
-        result.onchange = ()=> updateGeoStatus(result.state, window.userLocation);
-      }).catch(()=> updateGeoStatus('prompt'));
-    } else {
+        if(userLocationSource !== 'manual'){
+          updateGeoStatus(result.state, window.userLocation);
+        }
+        result.onchange = ()=>{
+          if(userLocationSource === 'manual') return;
+          updateGeoStatus(result.state, window.userLocation);
+        };
+      }).catch(()=>{
+        if(userLocationSource !== 'manual') updateGeoStatus('prompt');
+      });
+    } else if(userLocationSource !== 'manual') {
       updateGeoStatus('prompt');
     }
   }
@@ -318,12 +364,221 @@
       navigator.geolocation.getCurrentPosition(pos => {
         const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
         window.userLocation = coords;
+        userLocationSource = 'gps';
+  try{ localStorage.removeItem('bookstore_manual_location'); }catch(e){}
         updateGeoStatus('granted', coords);
         resolve(coords);
       }, err => {
         updateGeoStatus(err.code === err.PERMISSION_DENIED ? 'denied' : 'prompt');
         reject(err);
       }, { enableHighAccuracy: true, timeout: 15000 });
+    });
+  }
+
+  async function geocodeAddress(query){
+    const trimmed = (query||'').trim();
+    if(!trimmed) return null;
+    const endpoint = `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=th&q=${encodeURIComponent(trimmed)}`;
+    try {
+      const resp = await fetch(endpoint, { headers:{ 'Accept':'application/json' } });
+      if(!resp.ok) return null;
+      const data = await resp.json();
+      if(!Array.isArray(data) || !data.length) return null;
+      const match = data[0];
+      const lat = parseFloat(match.lat);
+      const lng = parseFloat(match.lon);
+      if(!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+      return { lat, lng, label: match.display_name || trimmed };
+    } catch(err){
+      console.warn('manual geocode failed', err);
+      return null;
+    }
+  }
+
+  function closeManualLocationModal(){
+    if(!manualLocationModal) return;
+    if(manualLocationModal.onKey){
+      document.removeEventListener('keydown', manualLocationModal.onKey);
+    }
+    manualLocationMap?.off();
+    manualLocationMap?.remove();
+    manualLocationMap = null;
+    manualLocationMarker = null;
+    manualLocationModal.overlay.remove();
+    manualLocationModal = null;
+  }
+
+  function setManualLocation(lat, lng, opts = {}){
+    if(!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    if(manualLocationMarker){
+      manualLocationMarker.setLatLng([lat, lng]);
+    } else if(manualLocationMap && window.L){
+      manualLocationMarker = L.marker([lat, lng], { draggable: true }).addTo(manualLocationMap);
+      manualLocationMarker.on('dragend', ev => {
+        const ll = ev.target.getLatLng();
+        setManualLocation(ll.lat, ll.lng, { pan:false });
+      });
+    }
+    if(manualLocationMap && opts.pan !== false){
+      manualLocationMap.setView([lat, lng], manualLocationMap.getZoom() || 13);
+    }
+    if(!opts.silent && manualLocationModal?.panel){
+      const latInput = manualLocationModal.panel.querySelector('#manualLat');
+      const lngInput = manualLocationModal.panel.querySelector('#manualLng');
+      if(latInput) latInput.value = lat.toFixed(6);
+      if(lngInput) lngInput.value = lng.toFixed(6);
+    }
+  }
+
+  function openManualLocationModal(initialState){
+    closeManualLocationModal();
+    const state = typeof initialState === 'string' ? { message: initialState } : (initialState || {});
+    const initialMessage = state.message || 'คลิกบนแผนที่หรือค้นหาที่อยู่เพื่อกำหนดตำแหน่ง';
+    const initialTone = state.tone || 'info';
+    const coordsFromState = state.coords;
+    const baseCoords = coordsFromState && Number.isFinite(coordsFromState.lat) && Number.isFinite(coordsFromState.lng)
+      ? coordsFromState
+      : (window.userLocation && Number.isFinite(window.userLocation.lat) && Number.isFinite(window.userLocation.lng)
+          ? window.userLocation
+          : { lat: 13.8621, lng: 100.5143 });
+    const initialLat = Number.isFinite(baseCoords.lat) ? baseCoords.lat : 13.8621;
+    const initialLng = Number.isFinite(baseCoords.lng) ? baseCoords.lng : 100.5143;
+
+    const overlay = document.createElement('div');
+    overlay.className = 'overlay-sheet manual-location-overlay';
+    overlay.addEventListener('click', ev => { if(ev.target === overlay) closeManualLocationModal(); });
+
+    const panel = document.createElement('div');
+    panel.className = 'modal-panel manual-location-panel';
+    panel.innerHTML = `
+      <div class="modal-head">
+        <h3>กำหนดตำแหน่งเอง</h3>
+        <button class="modal-close" aria-label="ปิด" title="ปิด">×</button>
+      </div>
+      <div class="modal-body">
+        <p>เลือกตำแหน่งจากการค้นหาที่อยู่หรือคลิกบนแผนที่ด้านล่าง เพื่อให้ระบบคำนวณร้านใกล้คุณได้แม่นยำขึ้น</p>
+        <label class="manual-field">
+          <span>ค้นหาที่อยู่ / สถานที่</span>
+          <div class="manual-search">
+            <input id="manualAddress" placeholder="เช่น เซ็นทรัล เวสต์เกต" autocomplete="off">
+            <button class="btn" data-action="search" type="button">ค้นหา</button>
+          </div>
+        </label>
+        <div class="manual-coords">
+          <label>
+            <span>ละติจูด</span>
+            <input id="manualLat" inputmode="decimal" autocomplete="off">
+          </label>
+          <label>
+            <span>ลองจิจูด</span>
+            <input id="manualLng" inputmode="decimal" autocomplete="off">
+          </label>
+        </div>
+        <div id="manualLocationMap" class="manual-map"></div>
+        <div class="manual-location-status" data-tone="info"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" data-action="use" type="button">ใช้ตำแหน่งนี้</button>
+        <button class="btn ghost" data-action="cancel" type="button">ยกเลิก</button>
+      </div>`;
+
+    const handleKey = ev => { if(ev.key === 'Escape') closeManualLocationModal(); };
+
+    overlay.appendChild(panel);
+    document.body.appendChild(overlay);
+    manualLocationModal = { overlay, panel, onKey: handleKey };
+    document.addEventListener('keydown', handleKey);
+
+    panel.querySelector('.modal-close')?.addEventListener('click', closeManualLocationModal);
+    panel.querySelector('[data-action="cancel"]')?.addEventListener('click', closeManualLocationModal);
+
+    const statusEl = panel.querySelector('.manual-location-status');
+    const latInput = panel.querySelector('#manualLat');
+    const lngInput = panel.querySelector('#manualLng');
+    const addressInput = panel.querySelector('#manualAddress');
+
+    if(latInput) latInput.value = Number.isFinite(initialLat) ? initialLat.toFixed(6) : '';
+    if(lngInput) lngInput.value = Number.isFinite(initialLng) ? initialLng.toFixed(6) : '';
+    if(addressInput && typeof state.address === 'string') addressInput.value = state.address;
+
+    function setStatus(text, tone='info'){
+      if(!statusEl) return;
+      statusEl.textContent = text;
+      statusEl.dataset.tone = tone;
+    }
+    setStatus(initialMessage, initialTone);
+
+    const mapEl = panel.querySelector('#manualLocationMap');
+    if(window.L && mapEl){
+      manualLocationMap = L.map(mapEl, { attributionControl:false }).setView([initialLat, initialLng], 12);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap contributors'
+      }).addTo(manualLocationMap);
+      setManualLocation(initialLat, initialLng, { pan:false });
+      setTimeout(()=> manualLocationMap?.invalidateSize(), 180);
+      manualLocationMap.on('click', ev => {
+        setManualLocation(ev.latlng.lat, ev.latlng.lng);
+        setStatus('เลือกตำแหน่งจากแผนที่แล้ว', 'success');
+      });
+    } else if(mapEl){
+      mapEl.innerHTML = '<p class="manual-map-fallback">ไม่สามารถโหลดแผนที่ได้ในขณะนี้</p>';
+    }
+
+    if(latInput && lngInput){
+      const syncFromInputs = ()=>{
+        const lat = parseFloat(latInput.value);
+        const lng = parseFloat(lngInput.value);
+        if(Number.isFinite(lat) && Number.isFinite(lng)){
+          setManualLocation(lat, lng);
+          setStatus('อัปเดตตำแหน่งจากค่าพิกัดแล้ว', 'success');
+        }
+      };
+      latInput.addEventListener('change', syncFromInputs);
+      lngInput.addEventListener('change', syncFromInputs);
+    }
+
+    async function handleLookup(){
+      const q = addressInput?.value.trim();
+      if(!q){
+        setStatus('กรุณากรอกที่อยู่หรือชื่อสถานที่', 'error');
+        return;
+      }
+      setStatus('กำลังค้นหา...', 'info');
+      const match = await geocodeAddress(q);
+      if(match){
+        setManualLocation(match.lat, match.lng);
+        setStatus(`กำหนดตำแหน่ง: ${match.label}`, 'success');
+      } else {
+        setStatus('ไม่พบตำแหน่งที่ค้นหา', 'error');
+      }
+    }
+
+    panel.querySelector('[data-action="search"]')?.addEventListener('click', handleLookup);
+    addressInput?.addEventListener('keydown', ev=>{
+      if(ev.key === 'Enter'){
+        ev.preventDefault();
+        handleLookup();
+      }
+    });
+
+    panel.querySelector('[data-action="use"]')?.addEventListener('click', ()=>{
+      const lat = parseFloat(latInput?.value || '');
+      const lng = parseFloat(lngInput?.value || '');
+      if(!Number.isFinite(lat) || !Number.isFinite(lng)){
+        setStatus('กรุณาระบุตำแหน่งให้ครบถ้วน', 'error');
+        return;
+      }
+      const coords = { lat, lng };
+      window.userLocation = coords;
+      userLocationSource = 'manual';
+    try{ localStorage.setItem('bookstore_manual_location', JSON.stringify(coords)); }catch(e){}
+      updateGeoStatus('manual', coords);
+      setStatus('บันทึกตำแหน่งเรียบร้อย', 'success');
+      if(typeof state.onSelect === 'function'){
+        try{ state.onSelect(coords); }catch(cbErr){ console.warn('manual location callback failed', cbErr); }
+      }
+      setTimeout(()=> closeManualLocationModal(), 250);
     });
   }
 
@@ -428,18 +683,30 @@
     const imgTop = (candidates.length || s.image_url)
       ? `<img class="store-img" alt="${escapeHtml(s.name)}" style="width:100%;height:130px;object-fit:cover;border-radius:10px;margin-bottom:8px;display:none">`
       : '';
+    const phoneLine = s.phone ? `<p class="phone">📞 ${escapeHtml(s.phone)}</p>` : '';
+    const hoursLine = s.hours ? `<p class="hours">🕒 ${escapeHtml(s.hours)}</p>` : '';
+    const tagLine = (s.category || s.books)
+      ? `<div class="tags">${escapeHtml([s.category, s.books].filter(Boolean).join(' · '))}</div>`
+      : '';
+    const ratingBadge = typeof s.rating === 'number'
+      ? `<span class="rating-badge">⭐ ${escapeHtml(s.rating.toFixed(1))}</span>`
+      : '';
+    const distanceLine = typeof s.distance_km === 'number'
+      ? `<div class="distance" style="margin-top:4px;font-size:12px;opacity:.8">📍 ~${formatDistanceKm(s.distance_km)}</div>`
+      : '';
     a.innerHTML = `
-      ${SPONSORS.has(s.name)?'<div class="sponsor-ribbon">ผู้สนับสนุน</div>':''}
       ${imgTop}
-      <h3>${escapeHtml(s.name)}</h3>
-      <div class="meta">${escapeHtml(s.location || '')} • ${escapeHtml(s.type || '')}</div>
+      <div class="card-head" style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+        <h3>${escapeHtml(s.name || 'ร้านหนังสือ')}</h3>
+        ${ratingBadge}
+      </div>
+      <div class="meta">${escapeHtml(s.location || '')}${s.type ? ` • ${escapeHtml(s.type)}` : ''}</div>
       <p class="address">${escapeHtml(s.address || '')}</p>
-      <p class="phone">📞 ${escapeHtml(s.phone || '-')}</p>
-      <p class="hours">🕒 ${escapeHtml(s.hours || '')}</p>
-      <div class="tags">${escapeHtml(s.category || '')} · ${escapeHtml(s.books || '')}</div>
-      <div class="rating">⭐ ${s.rating ?? '–'}</div>
-      ${typeof s.distance_km === 'number' ? `<div class="distance" style="margin-top:4px;font-size:12px;opacity:.8">📍 ~${formatDistanceKm(s.distance_km)}</div>` : ''}
-      <div style="margin-top:10px;display:flex;gap:8px">
+      ${phoneLine}
+      ${hoursLine}
+      ${tagLine}
+      ${distanceLine}
+      <div class="card-actions" style="display:flex;gap:8px;margin-top:10px">
         <button class="btn" data-action="comments">💬 คอมเม้นต์</button>
         <button class="btn" data-action="map">🗺️ แผนที่</button>
       </div>
@@ -610,23 +877,21 @@
 
   async function applySort(sortKey, opts = {}){
     if(sortKey === currentSortKey && window.bookstores?.length && !opts.force){
-      const selectEl = document.getElementById('sortSelect');
-      if(selectEl) selectEl.value = sortKey;
       return;
     }
     if(sortKey === 'distance' && !window.userLocation){
       try {
         await requestUserLocation();
       } catch(err){
-        alert('ต้องอนุญาตการเข้าถึงตำแหน่งเพื่อเรียงตามระยะทาง');
-        const selectEl = document.getElementById('sortSelect');
-        if(selectEl) selectEl.value = currentSortKey;
+        openManualLocationModal({ message: 'ต้องระบุตำแหน่งเพื่อเรียงตามระยะทาง กรุณาเลือกตำแหน่งด้วยตนเอง', tone: 'error' });
+        return;
+      }
+      if(!window.userLocation){
+        openManualLocationModal({ message: 'ยังไม่มีตำแหน่งสำหรับเรียงตามระยะทาง กรุณาเลือกจุดจากแผนที่', tone: 'error' });
         return;
       }
     }
     currentSortKey = sortKey;
-  const selectEl = document.getElementById('sortSelect');
-  if(selectEl) selectEl.value = sortKey;
     if(!opts.skipSkeleton) renderSkeletons(6);
     try {
       const data = await fetchBookstores(buildFetchOptions(sortKey));
@@ -648,18 +913,26 @@
 
 
   async function findNearby(){
-    // Active state for the nearby button
-    toggleActiveNearbyBtn();
+    let coords = window.userLocation;
+    if(!coords){
+      try{
+        coords = await requestUserLocation();
+      }catch(err){
+        toggleActiveNearbyBtn(false);
+        openManualLocationModal({ message: 'ไม่สามารถใช้ตำแหน่งอัตโนมัติได้ กรุณาเลือกตำแหน่งด้วยตนเอง', tone: 'error' });
+        return;
+      }
+    }
+    toggleActiveNearbyBtn(true);
     try{
-      const coords = await requestUserLocation();
-  const r = await fetch(apiUrl(`/api/bookstores/nearby?lat=${coords.lat}&lng=${coords.lng}&radius=10`));
+      const r = await fetch(apiUrl(`/api/bookstores/nearby?lat=${coords.lat}&lng=${coords.lng}&radius=10`));
       if(r.ok){
         const json = await r.json();
         const arr = Array.isArray(json) ? json : (Array.isArray(json.data) ? json.data : []);
         if(arr.length){
           renderStores.currentLabel = 'ใกล้ฉัน (≤10 กม. จากตำแหน่งคุณ)';
           renderStores(arr.map(x => ({...x}))); 
-          document.getElementById('googleMap')?.scrollIntoView({behavior:'smooth'});
+          document.getElementById('storeList')?.scrollIntoView({behavior:'smooth'});
           return;
         }
       }
@@ -671,7 +944,7 @@
           .sort((a,b)=> a.distance_km - b.distance_km);
         renderStores.currentLabel = 'ใกล้ฉัน (≤10 กม. จากตำแหน่งคุณ)';
         renderStores(withDist);
-        document.getElementById('googleMap')?.scrollIntoView({behavior:'smooth'});
+        document.getElementById('storeList')?.scrollIntoView({behavior:'smooth'});
       }
     }catch(err){
       alert('ไม่สามารถค้นหาร้านใกล้คุณได้: ' + (err.message || 'Unknown error'));
@@ -692,12 +965,14 @@
     // If a category is selected, ensure nearby button is not active
     document.querySelectorAll('button[data-nearby]')?.forEach(b=> b.classList.remove('active'));
   }
-  function toggleActiveNearbyBtn(){
+  function toggleActiveNearbyBtn(active = true){
     const near = document.querySelector('button[data-nearby]');
     if(near){
-      near.classList.add('active');
-      document.querySelectorAll('button[data-cat]')?.forEach(b=> b.classList.remove('active'));
-      document.querySelectorAll('button[data-type]')?.forEach(b=> b.classList.remove('active'));
+      near.classList.toggle('active', active);
+      if(active){
+        document.querySelectorAll('button[data-cat]')?.forEach(b=> b.classList.remove('active'));
+        document.querySelectorAll('button[data-type]')?.forEach(b=> b.classList.remove('active'));
+      }
     }
   }
 
@@ -920,8 +1195,6 @@
     await refreshAuthGreeting();
     window.bookstores = await fetchBookstores(buildFetchOptions('featured'));
     currentSortKey = 'featured';
-    const sortEl = document.getElementById('sortSelect');
-    if(sortEl) sortEl.value = 'featured';
     renderStores.currentLabel = 'ทั้งหมด';
     renderStores(window.bookstores);
     // render sponsor hero banner
@@ -942,9 +1215,9 @@
     document.querySelectorAll('button[data-cat]')?.forEach(btn=>{
       btn.addEventListener('click', ()=> toggleActiveCategoryBtn(btn.getAttribute('data-cat')));
     });
-    document.querySelector('button[data-nearby]')?.addEventListener('click', toggleActiveNearbyBtn);
+  const manualBtn = document.getElementById('manualLocationBtn');
+  manualBtn?.addEventListener('click', ()=> openManualLocationModal());
     document.getElementById('geoRequest')?.addEventListener('click', ()=> requestUserLocation().catch(()=>{}));
-    sortEl?.addEventListener('change', e=> applySort(e.target.value));
     updateButtonCounts();
     // Live in-page filtering (real-time) while preserving search page navigation on Enter / button
     const liveInput = document.getElementById('searchInput');

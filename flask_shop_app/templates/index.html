@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>รายชื่อร้าน</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a href="/">หน้าแรก</a>
+    {% if session.username %}
+      <span>สวัสดี {{ session.username }}</span>
+      <a href="/logout">ออกจากระบบ</a>
+      <a href="/add_shop">เพิ่มร้าน</a>
+      {% if session.role=='admin' %}<a href="/admin">หน้าผู้ดูแล</a>{% endif %}
+    {% else %}
+      <a href="/login">เข้าสู่ระบบ</a>
+    {% endif %}
+  </header>
+
+  <main class="container">
+    <h1>ร้านที่ได้รับการอนุมัติ</h1>
+    {% if shops %}
+      <ul class="shop-list">
+        {% for s in shops %}
+          <li><a href="/shop/{{ s.id }}">{{ s.name }}</a> - เจ้าของ: {{ s.owner or 'ไม่ระบุ' }}</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p>ยังไม่มีร้านที่อนุมัติ</p>
+    {% endif %}
+  </main>
+</body>
+</html>

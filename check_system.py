@@ -16,7 +16,6 @@ print("=" * 60)
 files_required = [
     'app.py',
     'index.html',
-    'home.html',
     'main.js',
     'style.css',
     'data/users.json',

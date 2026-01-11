@@ -1,4 +1,4 @@
-// build_sqlite.js - generate HD.db (SQLite) from home.html bookstore cards
+// build_sqlite.js - generate HD.db (SQLite) from index.html bookstore cards
 // Usage: npm run build:sqlite
 
 const fs = require('fs');
@@ -7,7 +7,7 @@ const cheerio = require('cheerio');
 const sqlite3 = require('sqlite3').verbose();
 
 const DB_FILE = path.join(__dirname, 'HD.db');
-const HTML_FILE = path.join(__dirname, 'home.html');
+const HTML_FILE = path.join(__dirname, 'index.html');
 const SCHEMA_FILE = path.join(__dirname, 'schema_sqlite.sql');
 
 function ensureSchema(db){
@@ -19,7 +19,7 @@ function ensureSchema(db){
 }
 
 function parseBookstores(){
-  if(!fs.existsSync(HTML_FILE)) throw new Error('home.html not found');
+  if(!fs.existsSync(HTML_FILE)) throw new Error('index.html not found');
   const html = fs.readFileSync(HTML_FILE, 'utf8');
   const $ = cheerio.load(html);
   const items = [];
@@ -47,7 +47,7 @@ function main(){
   db.serialize(() => {
     ensureSchema(db);
     const bookstores = parseBookstores();
-    console.log(`Parsed ${bookstores.length} bookstores from home.html`);
+  console.log(`Parsed ${bookstores.length} bookstores from index.html`);
     db.run('DELETE FROM bookstores');
     const stmt = db.prepare('INSERT INTO bookstores (name, meta, address, phone, hours, tags, rating) VALUES (?,?,?,?,?,?,?)');
     bookstores.forEach(b => {

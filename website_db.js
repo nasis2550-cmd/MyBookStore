@@ -6,7 +6,7 @@ const cheerio = require('cheerio');
 
 const DB_PATH = path.join(__dirname, 'website.db');
 const SCHEMA = path.join(__dirname, 'schema_website.sql');
-const HOME_HTML = path.join(__dirname, 'home.html');
+const HOME_HTML = path.join(__dirname, 'index.html');
 
 function getDb() {
   return new sqlite3.Database(DB_PATH);
@@ -28,7 +28,31 @@ function runSchema(db) {
       if(!has('latitude')) db.run('ALTER TABLE shops ADD COLUMN latitude REAL');
       if(!has('longitude')) db.run('ALTER TABLE shops ADD COLUMN longitude REAL');
       if(!has('image_thumb_url')) db.run('ALTER TABLE shops ADD COLUMN image_thumb_url TEXT');
-      if(!has('updated_at')) db.run('ALTER TABLE shops ADD COLUMN updated_at DATETIME DEFAULT CURRENT_TIMESTAMP');
+        if(!has('updated_at')) db.run('ALTER TABLE shops ADD COLUMN updated_at DATETIME DEFAULT CURRENT_TIMESTAMP');
+        if(!has('position')){
+          db.run('ALTER TABLE shops ADD COLUMN position INTEGER', () => {
+            db.run('UPDATE shops SET position = id WHERE position IS NULL');
+          });
+        } else {
+          db.run('UPDATE shops SET position = id WHERE position IS NULL');
+        }
+        if(!has('status')){
+          db.run("ALTER TABLE shops ADD COLUMN status TEXT NOT NULL DEFAULT 'approved'", () => {
+            db.run("UPDATE shops SET status='approved' WHERE status IS NULL OR TRIM(status)='' ");
+          });
+        } else {
+          db.run("UPDATE shops SET status='approved' WHERE status IS NULL OR TRIM(status)='' ");
+        }
+        if(!has('rejection_reason')){
+          db.run('ALTER TABLE shops ADD COLUMN rejection_reason TEXT');
+        }
+        if(!has('approved_at')){
+          db.run('ALTER TABLE shops ADD COLUMN approved_at DATETIME', () => {
+            db.run("UPDATE shops SET approved_at = created_at WHERE status='approved' AND (approved_at IS NULL OR TRIM(approved_at)='')");
+          });
+        } else {
+          db.run("UPDATE shops SET approved_at = created_at WHERE status='approved' AND (approved_at IS NULL OR TRIM(approved_at)='')");
+        }
     });
   db.get("PRAGMA table_info(users)", (err,row)=>{}); // force pragma load
   db.all("PRAGMA table_info(users)", (err, cols) => {
@@ -121,9 +145,10 @@ function parseShopsFromHome() {
 
 function upsertShops(db, shops) {
   return new Promise((resolve, reject) => {
-    const insert = db.prepare('INSERT OR IGNORE INTO shops (name, description, address, rating, image_url) VALUES (?,?,?,?,?)');
+    const insert = db.prepare('INSERT OR IGNORE INTO shops (name, description, address, rating, image_url, status, approved_at) VALUES (?,?,?,?,?,?,?)');
+    const now = new Date().toISOString();
     shops.forEach(s => {
-      insert.run(s.name, s.description, s.address, s.rating, s.image_url);
+      insert.run(s.name, s.description, s.address, s.rating, s.image_url, 'approved', now);
     });
     insert.finalize(err => err ? reject(err) : resolve());
   });

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>เพิ่มร้าน</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="container">
+    <h1>เพิ่มร้านใหม่</h1>
+    {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+    {% if message %}<div class="msg ok">{{ message }}</div>{% endif %}
+    <form method="post">
+      <label>ชื่อร้าน<br><input name="name"></label><br>
+      <label>คำอธิบาย<br><textarea name="description"></textarea></label><br>
+      <button type="submit">ส่งเพื่อขออนุมัติ</button>
+    </form>
+    <p><a href="/">กลับหน้าหลัก</a></p>
+  </main>
+</body>
+</html>

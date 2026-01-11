@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>รายละเอียดร้าน</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="container">
+    <h1>{{ shop.name }}</h1>
+    <p>{{ shop.description }}</p>
+    {% if message %}<div class="msg info">{{ message }}</div>{% endif %}
+
+    <h2>คอมเมนต์</h2>
+    {% if comments %}
+      <ul>
+      {% for c in comments %}
+        <li><strong>{{ c.username }}</strong> ({{ c.created_at }})<br>{{ c.comment }}</li>
+      {% endfor %}
+      </ul>
+    {% else %}
+      <p>ยังไม่มีคอมเมนต์</p>
+    {% endif %}
+
+    {% if session.user_id %}
+      <h3>เพิ่มคอมเมนต์</h3>
+      <form method="post">
+        <textarea name="comment"></textarea><br>
+        <button type="submit">ส่งคอมเมนต์</button>
+      </form>
+    {% else %}
+      <p><a href="/login?next={{ request.path }}">เข้าสู่ระบบ</a> เพื่อคอมเมนต์</p>
+    {% endif %}
+
+    <p><a href="/">กลับหน้าหลัก</a></p>
+  </main>
+</body>
+</html>

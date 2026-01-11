@@ -37,7 +37,7 @@ CREATE INDEX IF NOT EXISTS idx_comments_page_id ON comments(page_id);
 CREATE INDEX IF NOT EXISTS idx_comments_store_name ON comments(store_name);
 CREATE INDEX IF NOT EXISTS idx_comments_shop_id ON comments(shop_id);
 
--- New shops table for normalized store data ingested from home.html/main.js
+-- New shops table for normalized store data ingested from index.html/main.js
 CREATE TABLE IF NOT EXISTS shops (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	name TEXT NOT NULL UNIQUE,

@@ -1,0 +1,13 @@
+body{font-family:Arial,Helvetica,sans-serif;background:#f7f7f7;color:#222;margin:0;padding:0}
+.topbar{background:#fff;padding:10px;border-bottom:1px solid #ddd}
+.topbar a{margin-right:10px}
+.container{max-width:800px;margin:28px auto;background:#fff;padding:20px;border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,0.06)}
+label{display:block;margin-bottom:8px}
+input,textarea{width:100%;padding:8px;border:1px solid #ccc;border-radius:4px}
+button{background:#1976d2;color:#fff;border:none;padding:8px 14px;border-radius:4px;cursor:pointer}
+.msg{padding:8px;border-radius:4px;margin-bottom:12px}
+.msg.err{background:#ffe6e6;color:#900}
+.msg.ok{background:#e6ffed;color:#060}
+.msg.info{background:#e8f0ff;color:#013}
+.shop-list{list-style:none;padding:0}
+.shop-list li{padding:8px 0;border-bottom:1px solid #eee}

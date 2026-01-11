@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS comments (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
 );
 
--- Bookstores extracted from home.html
+-- Bookstores extracted from index.html
 CREATE TABLE IF NOT EXISTS bookstores (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,

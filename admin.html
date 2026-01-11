@@ -21,39 +21,19 @@
     <h2>จัดการร้านหนังสือ</h2>
     <div class="muted">เพิ่ม/แก้ไข/ลบร้าน โดยบันทึกลงฐานข้อมูล `website.db` ตาราง `shops`</div>
     <div style="margin-top:10px">
-      <button class="btn" onclick="location.href='home.html'">← กลับหน้าแรก</button>
+  <button class="btn" onclick="location.href='index.html'">← กลับหน้าแรก</button>
       <button class="btn" onclick="location.href='admin_logs.html'">📜 บันทึกระบบ</button>
     </div>
   </header>
 
-  <section style="margin-top:16px">
-    <div class="paper-bg" style="padding:16px;border-radius:10px">
-      <h3 style="margin-top:0">เพิ่มร้านใหม่</h3>
-      <form id="createForm" onsubmit="return false" style="display:grid;grid-template-columns:repeat(2, minmax(240px, 1fr));gap:10px">
-        <input placeholder="ชื่อร้าน*" id="f_name">
-        <input placeholder="คำอธิบาย (option)" id="f_desc">
-        <input placeholder="ที่อยู่ (option)" id="f_address">
-        <input placeholder="คะแนน 0-5 (option)" id="f_rating" type="number" step="0.1" min="0" max="5">
-        <input placeholder="รูปภาพ URL (option)" id="f_image">
-        <input placeholder="ละติจูด (auto)" id="f_lat" readonly>
-        <input placeholder="ลองจิจูด (auto)" id="f_lng" readonly>
-        <div style="grid-column: 1 / -1; display:flex; align-items:center; gap:10px; flex-wrap:wrap">
-          <input type="file" id="f_image_file" accept="image/*">
-          <img id="f_image_preview" alt="ตัวอย่างรูปภาพ" style="max-height:90px; border-radius:6px; display:none">
-        </div>
-      </form>
-      <div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap; align-items:center">
-        <button class="btn" onclick="Admin.autoGeocode()" type="button" style="display:inline-block">📍 ดึงพิกัดอัตโนมัติ</button>
-        <button class="btn" onclick="Admin.useMyLocation()" type="button" style="display:inline-block">📌 ใช้ตำแหน่งฉัน</button>
-        <button class="btn" onclick="Admin.create()">➕ เพิ่มร้าน</button>
-        <span id="geoStatus" class="muted" style="margin-left:6px"></span>
-      </div>
-    </div>
-  </section>
-
   <section style="margin-top:20px">
     <h3>ร้านทั้งหมด</h3>
     <div id="storesTable" class="paper-bg" style="padding:12px;border-radius:10px"></div>
+  </section>
+
+  <section style="margin-top:20px">
+    <h3>ร้านรอการอนุมัติ</h3>
+    <div id="pendingBox" class="paper-bg" style="padding:12px;border-radius:10px">กำลังโหลด...</div>
   </section>
 
   <section style="margin-top:20px">
@@ -93,5 +73,54 @@
     });
   </script>
   <script src="admin.js" defer></script>
+  <script>
+    // Admin pending shops UI (calls Flask admin endpoints on this origin)
+    async function loadPending(){
+      const box = document.getElementById('pendingBox');
+      if(!box) return;
+      box.innerHTML = 'กำลังโหลด...';
+      const managerKey = sessionStorage.getItem('manager_key') || '';
+      const headers = managerKey ? { 'x-manager-key': managerKey } : {};
+      try{
+        const r = await fetch('/api/admin/pending_shops', { headers, credentials: 'include' });
+        const j = await r.json().catch(()=>({}));
+        if(!r.ok){ box.innerHTML = '<div class="muted">ไม่สามารถเรียกข้อมูลร้านรออนุมัติได้</div>'; return; }
+        const arr = Array.isArray(j.pending) ? j.pending : [];
+        if(!arr.length){ box.innerHTML = '<div class="muted">ไม่มีร้านรออนุมัติ</div>'; return; }
+        box.innerHTML = arr.map(s => `
+          <div style="padding:8px;border-bottom:1px solid #eee">
+            <strong>${s.name}</strong>
+            <div style="opacity:.8">${s.description || ''}</div>
+            <div style="margin-top:6px">
+              <button class="btn" data-id="${s.id}" data-action="approve">👍 อนุมัติ</button>
+              <button class="btn" data-id="${s.id}" data-action="reject">👎 ปฏิเสธ</button>
+              <input placeholder="เหตุผล (optional)" data-reason-for="${s.id}" style="margin-left:8px">
+            </div>
+          </div>
+        `).join('');
+        box.querySelectorAll('button[data-action="approve"]').forEach(btn=>{
+          btn.addEventListener('click', async e=>{
+            const id = e.currentTarget.getAttribute('data-id');
+            e.currentTarget.disabled = true;
+            await fetch(`/api/admin/shops/${id}/approve`, { method: 'POST', headers, credentials:'include' });
+            e.currentTarget.disabled = false;
+            loadPending(); loadStores();
+          });
+        });
+        box.querySelectorAll('button[data-action="reject"]').forEach(btn=>{
+          btn.addEventListener('click', async e=>{
+            const id = e.currentTarget.getAttribute('data-id');
+            const reasonEl = box.querySelector(`input[data-reason-for="${id}"]`);
+            const reason = reasonEl ? reasonEl.value.trim() : '';
+            e.currentTarget.disabled = true;
+            await fetch(`/api/admin/shops/${id}/reject`, { method: 'POST', headers: Object.assign({'Content-Type':'application/json'}, headers), body: JSON.stringify({ reason }), credentials:'include' });
+            e.currentTarget.disabled = false;
+            loadPending(); loadStores();
+          });
+        });
+      }catch(err){ console.error(err); box.innerHTML = '<div class="muted">เกิดข้อผิดพลาดขณะเรียกข้อมูล</div>'; }
+    }
+    document.addEventListener('DOMContentLoaded', ()=>{ if(typeof loadPending === 'function') loadPending(); });
+  </script>
 </body>
 </html>

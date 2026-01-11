@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>เข้าสู่ระบบ</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="container">
+    <h1>เข้าสู่ระบบ</h1>
+    {% if error %}
+      <div class="msg err">{{ error }}</div>
+    {% endif %}
+    <form method="post">
+      <label>ชื่อผู้ใช้<br><input name="username"></label><br>
+      <label>รหัสผ่าน<br><input name="password" type="password"></label><br>
+      <button type="submit">เข้าสู่ระบบ</button>
+    </form>
+    <p>หรือ <a href="/register">ลงทะเบียน</a> ผู้ใช้ใหม่</p>
+    <p>ตัวอย่าง: admin/adminpass  และ user1/userpass</p>
+  </main>
+</body>
+</html>

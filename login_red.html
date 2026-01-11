@@ -512,7 +512,7 @@
           setCurrentUser(profile);
           if(remember){ const s=getSessions(); s[profile.email]= { createdAt:Date.now(), expiresAt: Date.now()+30*24*60*60*1000 }; setSessions(s); }
           showMessage('✅ เข้าสู่ระบบสำเร็จ! กำลังพาไปหน้าแรก...', 'success');
-          setTimeout(()=> location.href='home.html', 700);
+          setTimeout(()=> location.href='index.html', 700);
           return;
         }
         if(j && j.status==='unverified'){
@@ -549,7 +549,7 @@
       showMessage('✅ เข้าสู่ระบบสำเร็จ! กำลังพาไปหน้าแรก...', 'success');
       renderAccountBar();
       renderSavedAccounts();
-      setTimeout(()=> location.href='home.html', 700);
+  setTimeout(()=> location.href='index.html', 700);
     }
 
     async function handleSignupSubmit(e){
@@ -587,7 +587,7 @@
           const profile = { email: j.user.email, username: assignedName };
           if(users[email].avatar) profile.avatar = users[email].avatar;
           setCurrentUser(profile);
-          setTimeout(()=> location.href='home.html', 800);
+          setTimeout(()=> location.href='index.html', 800);
           return;
         } else if (r.status === 409) {
           const rawMessage = (j && typeof j.message === 'string') ? j.message.toLowerCase() : '';
@@ -672,7 +672,7 @@
               if(act==='instant'){
                 setCurrentUser({ email, username: info.name || email.split('@')[0], avatar: info.avatar || null });
                 showMessage('✅ เข้าสู่ระบบด้วยบัญชีที่บันทึกไว้', 'success');
-                setTimeout(()=> location.href='home.html', 700);
+                setTimeout(()=> location.href='index.html', 700);
               } else if(act==='switch'){
                 prefillLogin(email);
               } else if(act==='delete') {
@@ -731,7 +731,7 @@
       document.getElementById('signupForm').addEventListener('submit', handleSignupSubmit);
   document.getElementById('btnToSignup').addEventListener('click', flipSignup);
       document.getElementById('btnBackToLogin').addEventListener('click', ()=> gotoView('viewLogin'));
-      document.getElementById('btnGoHome').addEventListener('click', ()=> { location.href='home.html'; });
+  document.getElementById('btnGoHome').addEventListener('click', ()=> { location.href='index.html'; });
       document.getElementById('btnLogout').addEventListener('click', ()=> { logout(); showMessage('ออกจากระบบแล้ว', 'success'); });
       document.getElementById('btnSwitch').addEventListener('click', ()=> { gotoView('viewLogin'); renderSavedAccounts(); document.getElementById('savedAccounts').scrollIntoView({behavior:'smooth'}); });
 

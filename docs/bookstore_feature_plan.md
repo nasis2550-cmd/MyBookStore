@@ -38,9 +38,8 @@ Common validation:
 - Coordinates must be numeric and inside valid ranges. Phone/URL sanitized. Image paths stored as POSIX-style relative URLs so they match `express.static('.')`.
 
 ## Frontend routing & UX
-- `home.html`: add a CTA button "เพิ่มร้านหนังสือ" linking to `add_bookstore.html`, include sorting dropdown, show geolocation status (permission / granted / denied), and surface image errors inline.
+- `index.html`: add a CTA button "เพิ่มร้านหนังสือ" linking to `add_bookstore.html`, include sorting dropdown, show geolocation status (permission / granted / denied), and surface image errors inline.
 - `add_bookstore.html`: standalone form page that uses a shared script (`bookstore_form.js`) to collect inputs, fetch user location for quick fill, upload photo, preview variants, and submit to `POST /api/bookstores`.
-- `edit_bookstore.html`: lists existing stores, allows selecting one to edit, fetches its data, displays the current image, and submits updates via `PUT /api/bookstores/:id`. Includes a manager-key input that is kept in `sessionStorage`.
 - Shared JS: fetches `/api/bookstores` for live preview, handles geolocation permission states, and shows validation or upload errors next to the fields.
 
 ## Image upload strategy

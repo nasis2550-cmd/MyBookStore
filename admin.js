@@ -1,4 +1,62 @@
 (function(){
+  const API_BASE = (()=>{
+    const attr = document.documentElement?.getAttribute('data-api-base');
+    if(attr) return attr.replace(/\/$/, '');
+    const stored = localStorage.getItem('bookstore_api_base');
+    if(stored) return stored.replace(/\/$/, '');
+    const host = (location.hostname || '').toLowerCase();
+    const port = location.port || '';
+    if((host === 'localhost' || host === '127.0.0.1') && (port === '3000' || port === '3001')){
+      // เมื่อเปิดผ่าน http://localhost:3001 ให้เรียก API แบบ relative (same-origin) เพื่อหลีกเลี่ยง CORS + credential block
+      if(port === '3001' && (host === 'localhost' || host === '127.0.0.1')){
+        return '';
+      }
+      return 'http://127.0.0.1:3001';
+    }
+    return '';
+  })();
+
+  window.BookstoreAPI = window.BookstoreAPI || {};
+  if(!window.BookstoreAPI.base) window.BookstoreAPI.base = API_BASE;
+
+  const DEFAULT_MANAGER_KEY = 'dev-manager';
+  let managerKey = sessionStorage.getItem('manager_key') || '';
+  if(!managerKey){
+    managerKey = DEFAULT_MANAGER_KEY;
+    sessionStorage.setItem('manager_key', managerKey);
+  }
+
+  function updateManagerKey(newKey){
+    managerKey = (newKey || '').trim();
+    sessionStorage.setItem('manager_key', managerKey);
+  }
+
+  function apiUrl(path){
+    if(!path) return path;
+    if(/^https?:/i.test(path)) return path;
+    const normalized = path.startsWith('/') ? path : `/${path}`;
+    return API_BASE ? `${API_BASE}${normalized}` : normalized;
+  }
+
+  function withApiDefaults(opts){
+    const options = opts ? { ...opts } : {};
+    if(options.headers) options.headers = { ...options.headers };
+    if(options.credentials === undefined && API_BASE && /^https?:/i.test(API_BASE)){
+      options.credentials = 'include';
+    }
+    return options;
+  }
+
+  function managerHeaders(headers = {}){
+    const merged = { ...headers };
+    if(managerKey) merged['x-manager-key'] = managerKey;
+    return merged;
+  }
+
+  function appendManagerPayload(payload = {}){
+    return managerKey ? { ...payload, manager_key: managerKey } : payload;
+  }
+
   let IS_OFFLINE_MODE = false;
   async function ensureServerImageUrl(imageValue){
     try{
@@ -10,7 +68,7 @@
       const filename = `upload-${Date.now()}.${(blob.type||'image/jpeg').split('/').pop()||'jpg'}`;
       const fd = new FormData();
       fd.append('file', new File([blob], filename, { type: blob.type||'image/jpeg' }));
-      const r = await fetch('/api/upload-image', { method:'POST', body: fd });
+      const r = await fetch(apiUrl('/api/upload-image'), withApiDefaults({ method:'POST', body: fd }));
       const j = await r.json().catch(()=>({}));
       if(r.ok && j && j.url){ return j.url; }
       // fallthrough: keep original if upload fails
@@ -18,6 +76,7 @@
       return v;
     }catch(e){ console.warn('ensureServerImageUrl error', e); return imageValue; }
   }
+
   function readForm(){
     const get = id => (document.getElementById(id)?.value || '').trim();
     const name = get('f_name');
@@ -32,9 +91,10 @@
     let lng = undefined; try{ lng = lngRaw.length ? parseFloat(lngRaw) : undefined; }catch(e){ lng = undefined; }
     return { name, description, address, rating, image_url, lat, lng };
   }
+
   async function fetchJSON(url, opts){
     try{
-      const r = await fetch(url, opts);
+      const r = await fetch(apiUrl(url), withApiDefaults(opts));
       const j = await r.json().catch(()=>({}));
       return {ok:r.ok, status:r.status, data:j};
     }catch(err){
@@ -57,10 +117,94 @@
   function setOfflineStores(arr){
     try{ localStorage.setItem('offline_stores', JSON.stringify(arr||[])); }catch(e){}
   }
+  async function loadPending(){
+    const box = document.getElementById('pendingBox');
+    if(!box) return;
+    box.innerHTML = 'กำลังโหลด...';
+    const pendingMap = new Map();
+    const res = await fetchJSON('/api/bookstores?status=pending');
+    const pendingList = Array.isArray(res.data) ? res.data : (res.data.data || []);
+    if(!res.ok){
+      box.innerHTML = '<div class="muted">ไม่สามารถเรียกข้อมูลร้านรออนุมัติได้</div>';
+      return;
+    }
+    if(!pendingList.length){
+      box.innerHTML = '<div class="muted">ไม่มีร้านรออนุมัติ</div>';
+      return;
+    }
+    pendingList.forEach(item => pendingMap.set(String(item.id), item));
+    box.innerHTML = pendingList.map(s => {
+      const img = s.image_url ? `<img src="${s.image_url}" alt="${s.name}" style="max-width:180px;border-radius:12px;margin-top:8px">` : '';
+      return `
+        <div class="pending-card" data-id="${s.id}" style="padding:12px 0;border-bottom:1px solid #ececec">
+          <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
+            <div style="flex:1 1 340px">
+              <strong style="font-size:16px">${s.name || '-'}</strong>
+              <div style="margin-top:6px;font-size:13px;line-height:1.5">
+                <div><strong>หมวดหมู่:</strong> ${s.category || '-'}</div>
+                <div><strong>คะแนน:</strong> ${s.rating ?? '-'}</div>
+                <div><strong>เวลาเปิด-ปิด:</strong> ${s.open_time || s.hours || '-'}</div>
+                <div><strong>ที่อยู่:</strong> ${s.address || '-'}</div>
+                <div><strong>คำอธิบาย:</strong> ${s.description || '-'}</div>
+                <div><strong>พิกัด:</strong> ${s.lat ?? s.latitude ?? '-'}, ${s.lng ?? s.longitude ?? '-'}</div>
+                <div><strong>แท็ก:</strong> ${s.tags || '-'}</div>
+                <div><strong>รูป:</strong> ${s.image_url || '-'}</div>
+              </div>
+            </div>
+            <div style="flex:0 0 auto;display:flex;align-items:center">${img}</div>
+          </div>
+          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn" data-action="approve" data-id="${s.id}">👍 อนุมัติ</button>
+            <button class="btn" data-action="reject" data-id="${s.id}">👎 ปฏิเสธ</button>
+            <input data-reason-for="${s.id}" placeholder="เหตุผล (ถ้ามี)" style="flex:1 1 200px;padding:6px 10px;border-radius:10px;border:1px solid #ccc">
+          </div>
+        </div>
+      `;
+    }).join('');
 
+    box.querySelectorAll('button[data-action="approve"]').forEach(btn => {
+      btn.addEventListener('click', async e => {
+        const id = e.currentTarget.getAttribute('data-id');
+    const headers = managerHeaders({ 'Content-Type': 'application/json' });
+        e.currentTarget.disabled = true;
+    const payload = appendManagerPayload({});
+    const resApprove = await fetchJSON(`/api/bookstores/${id}/approve`, { method:'PUT', headers, body: JSON.stringify(payload) });
+        e.currentTarget.disabled = false;
+        if(!resApprove.ok){
+          alert((resApprove.data && (resApprove.data.message || resApprove.data.error)) || 'อนุมัติไม่สำเร็จ');
+          return;
+        }
+        loadStores();
+      });
+    });
+
+    box.querySelectorAll('button[data-action="reject"]').forEach(btn => {
+      btn.addEventListener('click', async e => {
+        const id = e.currentTarget.getAttribute('data-id');
+        const reasonEl = box.querySelector(`input[data-reason-for="${id}"]`);
+        const reason = reasonEl ? reasonEl.value.trim() : '';
+        const store = pendingMap.get(String(id));
+        const storeName = store && store.name ? store.name : '';
+        const confirmMsg = storeName ? `ยืนยันการปฏิเสธร้าน "${storeName}"?` : 'ยืนยันการปฏิเสธร้านนี้หรือไม่?';
+        if(!window.confirm(confirmMsg)){
+          return;
+        }
+    const headers = managerHeaders({ 'Content-Type': 'application/json' });
+        e.currentTarget.disabled = true;
+    const payload = appendManagerPayload(reason ? { reason } : {});
+    const resReject = await fetchJSON(`/api/bookstores/${id}/reject`, { method:'DELETE', headers, body: JSON.stringify(payload) });
+        e.currentTarget.disabled = false;
+        if(!resReject.ok){
+          alert((resReject.data && (resReject.data.message || resReject.data.error)) || 'ปฏิเสธไม่สำเร็จ');
+          return;
+        }
+        if(reasonEl) reasonEl.value = '';
+        loadStores();
+      });
+    });
+  }
   async function loadStores(){
-    // Prefer new SQLite shops API
-    const res = await fetchJSON('/api/shops');
+    const res = await fetchJSON('/api/bookstores?status=approved');
     const list = Array.isArray(res.data) ? res.data : (res.data.data || []);
     const box = document.getElementById('storesTable');
     box.innerHTML='';
@@ -68,32 +212,42 @@
       IS_OFFLINE_MODE = true;
       const offline = getOfflineStores();
       if(!offline.length){
-        box.innerHTML = `<div class=\"muted\">โหมดออฟไลน์ — ยังไม่มีร้านที่บันทึกไว้ในเครื่อง<br>ปุ่ม \"เพิ่มร้าน\" จะบันทึกลงเครื่องและไปแสดงในหน้า Home</div>`;
+        box.innerHTML = `<div class="muted">โหมดออฟไลน์ — ยังไม่มีร้านที่บันทึกไว้ในเครื่อง<br>ปุ่ม "เพิ่มร้าน" จะบันทึกลงเครื่องและไปแสดงในหน้า Home</div>`;
         return;
       }
       renderTable(offline, box, true);
       return;
-    } else {
-      IS_OFFLINE_MODE = false;
     }
-    if(!list.length){ box.innerHTML = '<div class=\"muted\">ยังไม่มีข้อมูลร้าน — เพิ่มด้านบน</div>'; return; }
+    IS_OFFLINE_MODE = false;
+    if(!list.length){ box.innerHTML = '<div class="muted">ยังไม่มีข้อมูลร้าน — เพิ่มด้านบน</div>'; loadPending(); return; }
     renderTable(list, box, false);
+    loadPending();
   }
 
   function renderTable(list, box, isOffline){
     const table = el('table', {style:'width:100%;border-collapse:collapse'});
     const thead = el('thead',{},[ el('tr',{},[
-      el('th',{},['ID']), el('th',{},['ชื่อร้าน']), el('th',{},['คำอธิบาย']), el('th',{},['ที่อยู่']), el('th',{},['คะแนน']), el('th',{},['การจัดการ'])
+      el('th',{},['ID']), el('th',{},['ชื่อร้าน']), el('th',{},['คำอธิบาย']), el('th',{},['ที่อยู่']), el('th',{},['คะแนน']), el('th',{},['สถานะ']), el('th',{},['การจัดการ'])
     ])]);
     table.appendChild(thead);
     const tbody = el('tbody');
     list.forEach(s=>{
-      const tr = el('tr',{'data-id': String(s.id||''), class:'shop-row', draggable:'true'},[
+      const statusLabel = String((s.status || 'approved')).toLowerCase();
+      const statusText = statusLabel === 'pending' ? 'รออนุมัติ' : (statusLabel === 'rejected' ? 'ถูกปฏิเสธ' : 'อนุมัติแล้ว');
+      const badgeColors = {
+        pending: 'background:rgba(255,201,87,0.2);color:#c57c00;border:1px solid rgba(255,201,87,0.4)',
+        rejected: 'background:rgba(244,88,98,0.18);color:#d94f5f;border:1px solid rgba(244,88,98,0.4)',
+        approved: 'background:rgba(91,205,140,0.18);color:#2f8a5a;border:1px solid rgba(91,205,140,0.35)'
+      };
+      const badgeStyle = badgeColors[statusLabel] || badgeColors.approved;
+      const statusBadge = `<span class="status-badge" style="display:inline-block;padding:2px 10px;border-radius:12px;font-size:12px;${badgeStyle}">${statusText}</span>`;
+  const tr = el('tr',{'data-id': String(s.id||''), 'data-name': String(s.name||''), class:'shop-row', draggable:'true'},[
         el('td',{},['<span class="drag-handle" title="ลากเรียงลำดับ">☰</span> ' + String(s.id||'')]),
         el('td',{},[String(s.name||'')]),
         el('td',{},[String(s.description||'')]),
         el('td',{},[String(s.address||'')]),
         el('td',{},[String(s.rating||'')]),
+        el('td',{},[statusBadge]),
         el('td',{},[ '<button class="btn" data-id="'+s.id+'" data-action="edit">✏️ แก้ไข</button> <button class="btn" data-id="'+s.id+'" data-action="delete">🗑️ ลบ</button>' ])
       ]);
       tr.addEventListener('dragstart', (e)=>{ e.dataTransfer.effectAllowed = 'move'; tr.classList.add('dragging'); });
@@ -101,7 +255,7 @@
       tbody.appendChild(tr);
       // Inline edit row (hidden by default)
       const editRow = el('tr', { 'data-edit-for': String(s.id) }, [
-        el('td', {colspan:'6', style:'background:#faf7f2;padding:10px;border:1px solid #eee;border-radius:8px'}, [
+        el('td', {colspan:'7', style:'background:#faf7f2;padding:10px;border:1px solid #eee;border-radius:8px'}, [
           (()=>{
             const wrap = el('div', {style:'display:grid;grid-template-columns:repeat(3,minmax(180px,1fr));gap:8px;align-items:center'});
             const name = el('input', {type:'text', placeholder:'ชื่อร้าน', value: String(s.name||'')});
@@ -195,13 +349,21 @@
     box.querySelectorAll('button[data-action="delete"]').forEach(btn=>{
       btn.addEventListener('click', async (e)=>{
         const id = e.currentTarget.getAttribute('data-id');
+        const row = e.currentTarget.closest('tr');
+        const name = row?.getAttribute('data-name') || '';
+        const confirmMsg = name ? `ยืนยันการลบร้าน "${name}" หรือไม่?` : 'ยืนยันการลบร้านนี้หรือไม่?';
+        if(!window.confirm(confirmMsg)) return;
         if(isOffline){
           const arr = getOfflineStores();
           setOfflineStores(arr.filter(x=> String(x.id)!==String(id)));
           alert('ลบสำเร็จ (ออฟไลน์)');
           loadStores();
         } else {
-          const res = await fetchJSON(`/api/shops/${id}`, {method:'DELETE'});
+          const res = await fetchJSON(`/api/bookstores/${id}`, {
+            method:'DELETE',
+            headers: managerHeaders({ 'Content-Type':'application/json' }),
+            body: JSON.stringify(appendManagerPayload(name ? { confirm_name: name } : {}))
+          });
           if(res.ok){ alert('ลบสำเร็จ'); loadStores(); } else { alert('ลบไม่สำเร็จ'); }
         }
       });
@@ -251,7 +413,7 @@
           const row = box.querySelector('tr[data-edit-for="'+id+'"]'); if(row) row.style.display='none';
           loadStores();
         } else {
-          const res = await fetchJSON(`/api/shops/${id}`, {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+          const res = await fetchJSON(`/api/bookstores/${id}`, {method:'PUT', headers: managerHeaders({'Content-Type':'application/json'}), body: JSON.stringify(appendManagerPayload(payload))});
           if(res.ok){ alert('บันทึกการแก้ไขสำเร็จ'); const row = box.querySelector('tr[data-edit-for="'+id+'"]'); if(row) row.style.display='none'; loadStores(); }
           else { const msg = (res.data && (res.data.message||res.data.error)) || 'แก้ไขไม่สำเร็จ'; alert(msg); }
         }
@@ -387,11 +549,11 @@
           const fimg = document.getElementById('f_image'); if(fimg) fimg.value = payload.image_url;
         }catch(_e){}
       }
-      const res = await fetchJSON('/api/shops', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
+  const res = await fetchJSON('/api/bookstores', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)});
       if(res.ok){
         alert('เพิ่มร้านสำเร็จ');
         try{ localStorage.setItem('new_store_added', Date.now().toString()); }catch(e){}
-        try{ window.location.href = 'home.html#added'; }catch(e){ loadStores(); }
+  try{ window.location.href = 'index.html#added'; }catch(e){ loadStores(); }
       } else {
         if(res.status===0){
           // Offline fallback: save to localStorage
@@ -401,7 +563,7 @@
           setOfflineStores(arr);
           alert('✅ บันทึกสำเร็จ (ออฟไลน์): ร้านถูกเพิ่มในเครื่อง และจะแสดงในหน้า Home');
           try{ localStorage.setItem('new_store_added', Date.now().toString()); }catch(e){}
-          try{ window.location.href = 'home.html#added'; }catch(e){ loadStores(); }
+          try{ window.location.href = 'index.html#added'; }catch(e){ loadStores(); }
         } else {
           const msg = (res.data && (res.data.message||res.data.error)) || 'ตรวจสอบข้อมูลที่จำเป็น';
           alert('เพิ่มร้านไม่สำเร็จ: ' + msg);
@@ -420,8 +582,21 @@
 
   document.addEventListener('DOMContentLoaded', ()=>{
     if(location.protocol === 'file:') insertFileModeBanner();
+    const keyInput = document.getElementById('managerKeyInput');
+    if(keyInput){
+      keyInput.value = managerKey;
+      keyInput.addEventListener('input', e => { updateManagerKey(e.target.value); loadPending(); });
+    }
     loadStores();
     loadInputs();
     window.Admin = Admin;
   });
+
+  window.resetManagerKey = function(){
+    updateManagerKey('');
+    const keyInput = document.getElementById('managerKeyInput');
+    if(keyInput) keyInput.value = '';
+    loadPending();
+    alert('ล้าง Manager Key แล้ว');
+  };
 })();

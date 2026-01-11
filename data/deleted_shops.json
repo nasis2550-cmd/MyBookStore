@@ -1,1 +1,31 @@
-[]
+[
+  {
+    "id": 246,
+    "name": "Po",
+    "description": "a",
+    "address": "a",
+    "location": "a",
+    "category": "นิยาย",
+    "type": "นิยาย",
+    "tags": "นิยาย",
+    "books": "นิยาย",
+    "phone": "214135",
+    "hours": "10:00-20:00",
+    "open_time": "10:00-20:00",
+    "rating": null,
+    "image_url": "images/uploads/1767960739936-à-̧¥à-̧1à-̧à-̧à-̧-̧à-̧2-md.webp",
+    "image_thumb_url": "images/uploads/1767960739936-à-̧¥à-̧1à-̧à-̧à-̧-̧à-̧2-sm.webp",
+    "lat": 13.908421,
+    "lng": 100.39674,
+    "latitude": 13.908421,
+    "longitude": 100.39674,
+    "status": "approved",
+    "created_at": "2026-01-09 12:12:20",
+    "updated_at": null,
+    "position": 246,
+    "deleted_at": "2026-01-10T06:07:13.009317",
+    "deleted_by": {
+      "username": "manager-key"
+    }
+  }
+]
